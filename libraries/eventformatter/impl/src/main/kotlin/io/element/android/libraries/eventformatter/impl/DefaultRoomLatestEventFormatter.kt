@@ -46,8 +46,11 @@ import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageT
 import io.element.android.libraries.matrix.api.timeline.item.event.VoiceMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.getDisambiguatedDisplayName
 import io.element.android.libraries.matrix.ui.messages.toPlainText
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.omnia.isOnlyReelLink
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.toolbox.api.strings.StringProvider
+import io.element.android.libraries.omnia.R as OmniaR
 
 @ContributesBinding(SessionScope::class)
 class DefaultRoomLatestEventFormatter(
@@ -132,6 +135,17 @@ class DefaultRoomLatestEventFormatter(
         isDmRoom: Boolean,
         isOutgoing: Boolean
     ): CharSequence {
+        // Omnia: a reel (its link, or the bridge's preview picture captioned with it) previews as "Reel".
+        val omniaReelText = when (val messageType = type) {
+            is TextMessageType -> messageType.body
+            // A fetched reel's video has no caption: its link is the body (filename).
+            is ImageMessageType -> messageType.caption ?: messageType.filename
+            is VideoMessageType -> messageType.caption ?: messageType.filename
+            else -> null
+        }
+        if (isOnlyReelLink(omniaReelText)) {
+            return sp.getString(OmniaR.string.omnia_reel_title).prefixIfNeeded(senderDisambiguatedDisplayName, isDmRoom, isOutgoing)
+        }
         val message = when (val messageType: MessageType = type) {
             // Doesn't need a prefix
             is EmoteMessageType -> {
@@ -182,7 +196,8 @@ class DefaultRoomLatestEventFormatter(
         senderDisambiguatedDisplayName: String,
         isDmRoom: Boolean,
         isOutgoing: Boolean,
-    ): CharSequence = if (isDmRoom) {
+    ): CharSequence = if (isDmRoom || isOmniaUnnamedGhost(senderDisambiguatedDisplayName)) {
+        // Omnia: no "@whatsapp_lid-123:server: " prefix while a bridged sender's name hasn't loaded.
         this
     } else {
         prefixWith(
@@ -194,3 +209,7 @@ class DefaultRoomLatestEventFormatter(
         )
     }
 }
+
+// Omnia: the name is the bare user ID of a bridge's ghost user (its profile hasn't loaded yet).
+private fun isOmniaUnnamedGhost(name: String): Boolean =
+    name.startsWith("@") && ':' in name && runCatching { OmniaNetwork.ofUser(UserId(name)) }.getOrNull() != null

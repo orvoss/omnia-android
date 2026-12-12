@@ -18,6 +18,8 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.mediaupload.api.MediaOptimizationConfigProviderFactory
 import io.element.android.libraries.mediaupload.api.MediaSenderRoomFactory
+import io.element.android.libraries.omnia.OmniaTranslations
+import io.element.android.libraries.omnia.omniaTranslatingRoom
 import io.element.android.services.appnavstate.api.ActiveRoomsHolder
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -27,6 +29,8 @@ class DefaultShareDataSender(
     private val mediaOptimizationConfigProviderFactory: MediaOptimizationConfigProviderFactory,
     private val activeRoomsHolder: ActiveRoomsHolder,
     private val onSharedData: OnSharedData,
+    // Omnia: apply outgoing translation and split media captions into separate messages so bridges don't drop them.
+    private val omniaTranslations: OmniaTranslations = OmniaTranslations.None,
 ) : ShareDataSender {
     override suspend fun send(
         client: MatrixClient,
@@ -37,11 +41,13 @@ class DefaultShareDataSender(
             is ShareIntentData.PlainText -> {
                 roomIds
                     .map { roomId ->
-                        client.findJoinedRoom(roomId)?.liveTimeline?.sendMessage(
-                            body = shareIntentData.content,
-                            htmlBody = null,
-                            intentionalMentions = emptyList(),
-                        )?.isSuccess.orFalse()
+                        client.withJoinedRoom(roomId) { room ->
+                            omniaTranslatingRoom(room, omniaTranslations).liveTimeline.sendMessage(
+                                body = shareIntentData.content,
+                                htmlBody = null,
+                                intentionalMentions = emptyList(),
+                            ).isSuccess
+                        }.orFalse()
                     }
                     .all { it }
             }
@@ -54,32 +60,28 @@ class DefaultShareDataSender(
                     val mediaOptimizationConfig = mediaOptimizationConfigProviderFactory.create(client).get()
                     roomIds
                         .map { roomId ->
-                            val room = client.findJoinedRoom(roomId) ?: return@map false
-                            val mediaSender = mediaSenderRoomFactory.create(client = client, room = room)
-                            filesToShare
-                                .map { fileToShare ->
-                                    val result = mediaSender.sendMedia(
-                                        caption = shareIntentData.text,
-                                        uri = fileToShare.uri,
-                                        mimeType = fileToShare.mimeType,
-                                        mediaOptimizationConfig = mediaOptimizationConfig,
-                                    )
-                                    // If the coroutine was cancelled, destroy the room and rethrow the exception
-                                    val cancellationException = result.exceptionOrNull() as? CancellationException
-                                    if (cancellationException != null) {
-                                        if (activeRoomsHolder.getActiveRoomMatching(client.sessionId, roomId) == null) {
-                                            room.destroy()
+                            client.withJoinedRoom(roomId) { room ->
+                                val wrappedRoom = omniaTranslatingRoom(room, omniaTranslations)
+                                val mediaSender = mediaSenderRoomFactory.create(client = client, room = wrappedRoom)
+                                filesToShare
+                                    .mapIndexed { index, fileToShare ->
+                                        // Omnia: send the caption only once (on the last file) so multi-file shares don't duplicate it.
+                                        val caption = shareIntentData.text.takeIf { index == filesToShare.lastIndex }
+                                        val result = mediaSender.sendMedia(
+                                            caption = caption,
+                                            uri = fileToShare.uri,
+                                            mimeType = fileToShare.mimeType,
+                                            mediaOptimizationConfig = mediaOptimizationConfig,
+                                        )
+                                        // If the coroutine was cancelled, rethrow so finally cleans up an owned room.
+                                        val cancellationException = result.exceptionOrNull() as? CancellationException
+                                        if (cancellationException != null) {
+                                            throw cancellationException
                                         }
-                                        throw cancellationException
+                                        result.isSuccess
                                     }
-                                    result.isSuccess
-                                }
-                                .all { isSuccess -> isSuccess }
-                                .also {
-                                    if (activeRoomsHolder.getActiveRoomMatching(client.sessionId, roomId) == null) {
-                                        room.destroy()
-                                    }
-                                }
+                                    .all { isSuccess -> isSuccess }
+                            }.orFalse()
                         }
                         .all { it }
                 }
@@ -94,9 +96,19 @@ class DefaultShareDataSender(
         }
     }
 
-    private suspend fun MatrixClient.findJoinedRoom(roomId: RoomId): JoinedRoom? {
-        return activeRoomsHolder.getActiveRoom(sessionId)
-            ?.takeIf { it.roomId == roomId }
-            ?: getJoinedRoom(roomId)
+    // Omnia: track ownership of non-active JoinedRoom handles so PlainText never leaks and Uris never double-destroys.
+    private suspend inline fun <T> MatrixClient.withJoinedRoom(
+        roomId: RoomId,
+        block: (JoinedRoom) -> T,
+    ): T? {
+        val activeRoom = activeRoomsHolder.getActiveRoomMatching(sessionId, roomId)
+            ?: activeRoomsHolder.getActiveRoom(sessionId)?.takeIf { it.roomId == roomId }
+        val ownedRoom = activeRoom == null
+        val room = activeRoom ?: getJoinedRoom(roomId) ?: return null
+        return try {
+            block(room)
+        } finally {
+            if (ownedRoom) room.destroy()
+        }
     }
 }

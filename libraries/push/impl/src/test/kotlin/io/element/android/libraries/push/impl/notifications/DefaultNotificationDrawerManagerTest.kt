@@ -238,6 +238,8 @@ class DefaultNotificationDrawerManagerTest {
                     mockk {
                         every { id } returns summaryId
                         every { tag } returns null
+                        every { postTime } returns 0L
+                        every { notification } returns null
                     },
                 )
             },
@@ -605,6 +607,26 @@ class DefaultNotificationDrawerManagerTest {
     fun `clearReadRoomsNotifications keeps notifications when the room info is not found`() = testKeepsNotification(null)
 
     @Test
+    fun `clearReadRoomsNotifications keeps a just-posted notification`() = runTest {
+        val cancelNotificationResult = lambdaRecorder<String?, Int, Unit> { _, _ -> }
+        val sut = createClearReadRoomsManager(
+            cancelNotificationResult = cancelNotificationResult,
+            notifications = listOf(
+                mockk<StatusBarNotification> {
+                    every { id } returns 1
+                    every { tag } returns A_ROOM_ID.value
+                    every { postTime } returns System.currentTimeMillis()
+                    every { notification } returns null
+                },
+            ),
+            roomInfo = aRoomInfo(id = A_ROOM_ID),
+        )
+        sut.clearReadRoomsNotifications(A_SESSION_ID)
+        runCurrent()
+        cancelNotificationResult.assertions().isNeverCalled()
+    }
+
+    @Test
     fun `clearReadRoomsNotifications does nothing when the client cannot be restored`() = runTest {
         val cancelNotificationResult = lambdaRecorder<String?, Int, Unit> { _, _ -> }
         val sut = createClearReadRoomsManager(
@@ -627,6 +649,8 @@ class DefaultNotificationDrawerManagerTest {
                 mockk<StatusBarNotification> {
                     every { id } returns 1
                     every { tag } returns null
+                    every { postTime } returns 0L
+                    every { notification } returns null
                 },
             ),
             roomInfo = aRoomInfo(id = A_ROOM_ID),
@@ -646,6 +670,8 @@ class DefaultNotificationDrawerManagerTest {
                 mockk<StatusBarNotification> {
                     every { id } returns 1
                     every { tag } returns threadTag
+                    every { postTime } returns 0L
+                    every { notification } returns null
                 },
             ),
             roomInfo = aRoomInfo(id = A_ROOM_ID),
@@ -664,6 +690,8 @@ class DefaultNotificationDrawerManagerTest {
                 mockk<StatusBarNotification> {
                     every { id } returns 1
                     every { tag } returns AN_EVENT_ID.value
+                    every { postTime } returns 0L
+                    every { notification } returns null
                 },
             ),
             roomInfo = aRoomInfo(id = A_ROOM_ID),
@@ -707,6 +735,8 @@ class DefaultNotificationDrawerManagerTest {
     private fun aRoomStatusBarNotification(roomId: RoomId, notificationId: Int): StatusBarNotification = mockk {
         every { id } returns notificationId
         every { tag } returns roomId.value
+        every { postTime } returns 0L
+        every { notification } returns null
     }
 
     private fun TestScope.createClearReadRoomsManager(

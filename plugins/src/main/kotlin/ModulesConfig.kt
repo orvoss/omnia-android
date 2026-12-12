@@ -33,10 +33,9 @@ object ModulesConfig {
             AnalyticsConfig.Disabled
         }
     } else {
-        println("Analytics enabled with Posthog and Sentry")
-        AnalyticsConfig.Enabled(
-            withPosthog = true,
-            withSentry = true,
-        )
+        // Omnia: no analytics. Element's non-enterprise build sends PostHog and Sentry data to Element; omnia sends none,
+        // so the noop service is used (no Settings → Analytics row, no consent screen).
+        println("Analytics disabled")
+        AnalyticsConfig.Disabled
     }
 }

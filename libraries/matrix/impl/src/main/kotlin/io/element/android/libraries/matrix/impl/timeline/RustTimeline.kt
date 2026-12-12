@@ -81,6 +81,7 @@ import org.matrix.rustcomponents.sdk.use
 import timber.log.Timber
 import uniffi.matrix_sdk.PaginationStatus
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import org.matrix.rustcomponents.sdk.EventOrTransactionId as RustEventOrTransactionId
 import org.matrix.rustcomponents.sdk.Timeline as InnerTimeline
 
@@ -94,7 +95,10 @@ class RustTimeline(
     private val coroutineScope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher,
     private val roomContentForwarder: RoomContentForwarder,
+    // Omnia: optional release hook so live timelines can be returned to the warm pool instead of destroyed immediately.
+    private val onCloseInner: () -> Unit = { inner.close() },
 ) : Timeline {
+    private val isClosed = AtomicBoolean(false)
     private val _timelineItems: MutableSharedFlow<List<MatrixTimelineItem>> =
         MutableSharedFlow(replay = 1, extraBufferCapacity = Int.MAX_VALUE)
 
@@ -278,7 +282,9 @@ class RustTimeline(
 
     override fun close() {
         coroutineScope.cancel()
-        inner.close()
+        if (isClosed.compareAndSet(false, true)) {
+            onCloseInner()
+        }
     }
 
     private fun CoroutineScope.fetchMembers() = launch(dispatcher) {

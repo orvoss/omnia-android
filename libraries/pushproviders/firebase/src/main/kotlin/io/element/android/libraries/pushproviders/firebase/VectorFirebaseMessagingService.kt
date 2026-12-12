@@ -32,6 +32,8 @@ class VectorFirebaseMessagingService : FirebaseMessagingService() {
     @Inject lateinit var coroutineScope: CoroutineScope
 
     override fun onCreate() {
+        // Omnia: ensure runtime FirebaseApp is initialised from cached config when woken by an incoming push.
+        OmniaFirebaseRuntime.ensureInitialized(applicationContext, applicationContext.packageName.endsWith(".debug"))
         super.onCreate()
         bindings<VectorFirebaseMessagingServiceBindings>().inject(this)
     }
@@ -56,7 +58,14 @@ class VectorFirebaseMessagingService : FirebaseMessagingService() {
 
         coroutineScope.launch {
             val pushData = pushParser.parse(message.data)
-            if (pushData == null) {
+            // Omnia: a chat read somewhere clears its notifications here too.
+            val omniaUnreadCount = if (pushData == null) pushParser.parseOmniaUnreadCount(message.data) else null
+            if (omniaUnreadCount != null) {
+                pushHandler.handleOmniaUnreadCount(omniaUnreadCount, FirebaseConfig.NAME)
+                if (isHighPriority) {
+                    fetchPushForegroundServiceManager.stop()
+                }
+            } else if (pushData == null) {
                 Timber.tag(loggerTag.value).w("Invalid data received from Firebase")
                 pushHandler.handleInvalid(
                     providerInfo = FirebaseConfig.NAME,

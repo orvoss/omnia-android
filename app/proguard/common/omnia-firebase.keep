@@ -1,0 +1,3 @@
+# Omnia: CI's optimised debug build runs R8 too (omnia.optimizedDebug), but the Firebase push module only adds this rule
+# to release builds (libraries/pushproviders/firebase/consumer-rules.keep): firebase-analytics is left out on purpose.
+-dontwarn com.google.firebase.analytics.connector.AnalyticsConnector

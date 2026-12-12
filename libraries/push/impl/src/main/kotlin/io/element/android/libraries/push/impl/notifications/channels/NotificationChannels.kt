@@ -31,6 +31,8 @@ import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.omnia.notificationChannelId
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.NotificationSound
 import io.element.android.libraries.push.api.notifications.NotificationSoundUpdater
@@ -83,6 +85,12 @@ interface NotificationChannels : NotificationSoundUpdater {
     fun getChannelIdForTest(): String
 
     fun getSilentChannelId(): String = SILENT_NOTIFICATION_CHANNEL_ID
+
+    /**
+     * Omnia: the channel for noisy messages from [network], so each network's sound and importance can be set in
+     * Android's settings. Defaults to the normal noisy channel.
+     */
+    fun getChannelIdForNetwork(sessionId: SessionId, network: OmniaNetwork): String = getChannelIdForMessage(sessionId, noisy = true)
 }
 
 @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.O)
@@ -331,6 +339,32 @@ class DefaultNotificationChannels(
     }
 
     override fun getChannelIdForTest(): String = currentNoisyChannelId
+
+    // Omnia: one channel per network, made when first needed, starting with the noisy channel's sound.
+    override fun getChannelIdForNetwork(sessionId: SessionId, network: OmniaNetwork): String {
+        if (!supportNotificationChannels()) return getChannelIdForMessage(sessionId, noisy = true)
+        val channelId = network.notificationChannelId
+        if (notificationManager.getNotificationChannelCompat(channelId) == null) {
+            val noisy = notificationManager.getNotificationChannelCompat(getChannelIdForMessage(sessionId, noisy = true))
+            // High, like other messaging apps: the message pops up, not only a sound.
+            val builder = NotificationChannelCompat.Builder(channelId, NotificationManagerCompat.IMPORTANCE_HIGH)
+                .setName(network.displayName)
+                .setVibrationEnabled(true)
+                .setLightsEnabled(true)
+                .setLightColor(NotificationConfig.NOTIFICATION_ACCENT_COLOR)
+            noisy?.sound?.let { sound ->
+                builder.setSound(
+                    sound,
+                    AudioAttributes.Builder()
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .setUsage(USAGE_NOTIFICATION)
+                        .build(),
+                )
+            }
+            notificationManager.createNotificationChannel(builder.build())
+        }
+        return channelId
+    }
 
     override fun recreateNoisyChannel(sound: NotificationSound, version: Int) {
         if (!supportNotificationChannels()) return

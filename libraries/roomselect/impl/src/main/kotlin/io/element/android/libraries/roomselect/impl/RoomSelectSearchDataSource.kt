@@ -13,6 +13,7 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.matrix.api.MatrixClient
+import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.room.RoomInfo
 import io.element.android.libraries.matrix.api.room.recent.getRecentlyVisitedRoomInfoFlow
@@ -21,7 +22,10 @@ import io.element.android.libraries.matrix.api.roomlist.RoomListFilter
 import io.element.android.libraries.matrix.api.roomlist.updateVisibleRange
 import io.element.android.libraries.matrix.ui.model.SelectRoomInfo
 import io.element.android.libraries.matrix.ui.model.toSelectRoomInfo
+import io.element.android.libraries.omnia.sortedByLatestMessage
 import io.element.android.libraries.roomselect.api.RoomSelectMode
+import io.element.android.libraries.roomselect.impl.omnia.OmniaRoomSelectData
+import io.element.android.libraries.roomselect.impl.omnia.OmniaRoomSelectMeta
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -29,9 +33,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -48,7 +54,7 @@ private const val MAX_SUGGESTIONS_COUNT = 5
 @AssistedInject
 class RoomSelectSearchDataSource(
     @Assisted coroutineScope: CoroutineScope,
-    @Assisted client: MatrixClient,
+    @Assisted private val client: MatrixClient,
     @Assisted mode: RoomSelectMode,
     coroutineDispatchers: CoroutineDispatchers,
 ) {
@@ -81,24 +87,30 @@ class RoomSelectSearchDataSource(
             info.id != excludedRoomId
     }
 
+    // Omnia: hidden chats, custom names/photos, network badges and message times for this session.
+    private val omniaData: Flow<OmniaRoomSelectData> = flow {
+        emit(OmniaRoomSelectData.load(client))
+    }
+        .flowOn(coroutineDispatchers.computation)
+        .shareIn(coroutineScope, SharingStarted.Eagerly, replay = 1)
+
     /**
      * The most recently visited rooms. They are only loaded once, and kept for as long as this data source lives.
      */
-    private val loadedSuggestions: Flow<ImmutableList<SelectRoomInfo>> = if (mode is RoomSelectMode.Forward) {
+    private val loadedSuggestions: Flow<List<RoomInfo>> = if (mode is RoomSelectMode.Forward) {
         flow {
+            val omnia = omniaData.first()
             emit(
-                client.getRecentlyVisitedRoomInfoFlow(filterRoomPredicate)
+                client.getRecentlyVisitedRoomInfoFlow { filterRoomPredicate(it) && !omnia.isExcluded(it) }
                     .take(MAX_SUGGESTIONS_COUNT)
                     .toList()
-                    .map { it.toSelectRoomInfo() }
-                    .toImmutableList()
             )
         }
             .flowOn(coroutineDispatchers.computation)
-            .stateIn(coroutineScope, SharingStarted.Lazily, persistentListOf())
+            .stateIn(coroutineScope, SharingStarted.Lazily, emptyList())
     } else {
         // Rooms are only suggested when forwarding
-        flowOf(persistentListOf())
+        flowOf(emptyList())
     }
 
     /**
@@ -108,19 +120,39 @@ class RoomSelectSearchDataSource(
     val rooms: Flow<RoomSelectRooms> = combine(
         roomList.summaries,
         loadedSuggestions,
-    ) { roomSummaries, suggestions ->
-        val allRooms = roomSummaries
-            .filter { filterRoomPredicate(it.info) }
+        omniaData,
+    ) { roomSummaries, suggestionInfos, omnia ->
+        val visibleSummaries = roomSummaries
+            .filter { filterRoomPredicate(it.info) && !omnia.isExcluded(it.info) }
             .distinctBy { it.roomId } // This should be removed once we're sure no duplicate Rooms can be received
-            .map { roomSummary -> roomSummary.toSelectRoomInfo() }
+            // Omnia: order by latest real message time when the server's room map has it.
+            .sortedByLatestMessage { omnia.lastMessageTime(it.roomId) }
+        val omniaMeta = buildMap {
+            suggestionInfos.forEach { info -> omnia.metaFor(info)?.let { put(info.id, it) } }
+            visibleSummaries.forEach { summary -> omnia.metaFor(summary.info)?.let { put(summary.roomId, it) } }
+        }
+        val suggestions = suggestionInfos
+            .map { omnia.applyOverride(it.toSelectRoomInfo()) }
+            .toImmutableList()
+        val allRooms = visibleSummaries
+            .map { omnia.applyOverride(it.toSelectRoomInfo()) }
             .toImmutableList()
         val suggestedRoomIds = suggestions.mapTo(mutableSetOf()) { it.roomId }
         RoomSelectRooms(
             suggestions = suggestions,
             allRooms = allRooms,
             roomsWithoutSuggestions = allRooms.filterNot { it.roomId in suggestedRoomIds }.toImmutableList(),
+            omniaMeta = omniaMeta,
         )
     }.flowOn(coroutineDispatchers.computation)
+
+    /** Omnia: resolves a single room for pre-selection (e.g. from a Direct Share shortcut), applying overrides. */
+    suspend fun selectRoomInfo(roomId: RoomId): SelectRoomInfo? {
+        val omnia = omniaData.first()
+        val info = runCatching { client.getRoomInfo(roomId).getOrNull() }.getOrNull() ?: return null
+        if (!filterRoomPredicate(info) || omnia.isExcluded(info)) return null
+        return omnia.applyOverride(info.toSelectRoomInfo())
+    }
 
     suspend fun updateVisibleRange(visibleRange: IntRange) {
         roomList.updateVisibleRange(visibleRange)
@@ -130,7 +162,8 @@ class RoomSelectSearchDataSource(
         val filter = if (searchQuery.isBlank()) {
             RoomListFilter.all()
         } else {
-            RoomListFilter.NormalizedMatchRoomName(searchQuery)
+            // Omnia: also finds chats by the custom names the owner gave them.
+            omniaData.first().nameFilter(searchQuery)
         }
         roomList.updateFilter(filter)
     }
@@ -140,6 +173,7 @@ data class RoomSelectRooms(
     val suggestions: ImmutableList<SelectRoomInfo>,
     val allRooms: ImmutableList<SelectRoomInfo>,
     val roomsWithoutSuggestions: ImmutableList<SelectRoomInfo>,
+    val omniaMeta: Map<RoomId, OmniaRoomSelectMeta> = emptyMap(),
 ) {
     companion object {
         val Empty = RoomSelectRooms(

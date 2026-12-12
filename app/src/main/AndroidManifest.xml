@@ -37,12 +37,23 @@
                 android:name='androidx.lifecycle.ProcessLifecycleInitializer'
                 android:value='androidx.startup' />
 
+            <!-- Omnia: EmojiCompat is set up by OmniaEmoji, to draw every emoji in Gboard's design. -->
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+
             <!-- Remove to use Application workManagerConfiguration -->
             <meta-data
                 android:name="androidx.work.WorkManagerInitializer"
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
+
+        <!-- Omnia: Firebase is initialised at runtime from the server's client-config, never from baked-in resources. -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
 
         <!--
         Using launchMode singleTask to avoid multiple instances of the Activity

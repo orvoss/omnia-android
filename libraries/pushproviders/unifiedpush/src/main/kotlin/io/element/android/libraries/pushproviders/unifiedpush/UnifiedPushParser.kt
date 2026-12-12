@@ -11,6 +11,7 @@ package io.element.android.libraries.pushproviders.unifiedpush
 import dev.zacsweers.metro.Inject
 import io.element.android.libraries.androidutils.json.JsonProvider
 import io.element.android.libraries.core.data.tryOrNull
+import io.element.android.libraries.pushproviders.api.OmniaUnreadCountPush
 import io.element.android.libraries.pushproviders.api.PushData
 
 @Inject
@@ -19,5 +20,11 @@ class UnifiedPushParser(
 ) {
     fun parse(message: ByteArray, clientSecret: String): PushData? {
         return tryOrNull { json().decodeFromString<PushDataUnifiedPush>(String(message)) }?.toPushData(clientSecret)
+    }
+
+    // Omnia: the push Synapse sends when the unread count changes, which has no event.
+    fun parseOmniaUnreadCount(message: ByteArray, clientSecret: String): OmniaUnreadCountPush? {
+        val notification = tryOrNull { json().decodeFromString<PushDataUnifiedPush>(String(message)) }?.notification ?: return null
+        return OmniaUnreadCountPush.from(notification.eventId, notification.counts?.unread, clientSecret)
     }
 }

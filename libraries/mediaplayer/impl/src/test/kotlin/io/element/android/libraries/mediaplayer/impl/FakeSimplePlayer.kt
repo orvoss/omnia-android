@@ -47,6 +47,10 @@ class FakeSimplePlayer(
     override fun pause() = pauseLambda()
     override fun seekTo(positionMs: Long) = seekToLambda(positionMs)
     override fun setPlaybackSpeed(speed: Float) = setPlaybackSpeedLambda(speed)
+    var lastVolume: Float? = null
+    override fun setVolume(volume: Float) {
+        lastVolume = volume
+    }
     override fun release() = releaseLambda()
 
     fun simulateIsPlayingChanged(isPlaying: Boolean) {

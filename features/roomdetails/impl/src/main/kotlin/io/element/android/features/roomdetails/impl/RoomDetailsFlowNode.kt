@@ -61,6 +61,7 @@ import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.verification.VerificationRequest
 import io.element.android.libraries.mediaviewer.api.MediaGalleryEntryPoint
 import io.element.android.libraries.mediaviewer.api.MediaViewerEntryPoint
+import io.element.android.libraries.omnia.OmniaChatSearchLauncher
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analyticsproviders.api.trackers.captureInteraction
 import kotlinx.coroutines.NonCancellable
@@ -87,6 +88,8 @@ class RoomDetailsFlowNode(
     private val rolesAndPermissionsEntryPoint: RolesAndPermissionsEntryPoint,
     private val securityAndPrivacyEntryPoint: SecurityAndPrivacyEntryPoint,
     private val roomDetailsEditEntryPoint: RoomDetailsEditEntryPoint,
+    // Omnia: chat info's Search button opens the chat's search.
+    private val omniaChatSearchLauncher: OmniaChatSearchLauncher,
 ) : BaseFlowNode<RoomDetailsFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = plugins.filterIsInstance<RoomDetailsEntryPoint.Params>().first().initialElement.toNavTarget(),
@@ -177,6 +180,12 @@ class RoomDetailsFlowNode(
             NavTarget.RoomDetails -> {
                 val roomDetailsCallback = object : RoomDetailsNode.Callback {
                     override fun navigateBack() {
+                        callback.onDone()
+                    }
+
+                    // Omnia: the chat screen of this room opens its search when it's shown again.
+                    override fun navigateToChatSearch() {
+                        omniaChatSearchLauncher.request(room.roomId)
                         callback.onDone()
                     }
 

@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,11 +44,16 @@ internal fun TextAvatar(
     avatarShape: Shape,
     modifier: Modifier = Modifier,
 ) {
+    // Omnia: in dark mode the circle is the bright tint and the letter the dark one, like Google Messages' (Element's dark
+    // tint with a bright letter looked muddy on omnia's black: the UI hill climb jury's top finding, 2026-11-13).
+    val inverted = !ElementTheme.colors.isLight
+    val background = if (inverted) lerp(colors.foreground, colors.background, 0.15f) else colors.background
+    val foreground = if (inverted) colors.background else colors.foreground
     Box(
         modifier
             .size(size)
             .clip(avatarShape)
-            .background(color = colors.background)
+            .background(color = background)
     ) {
         val fontSize = size.toSp() / 2
         val originalFont = ElementTheme.typography.fontHeadingMdBold
@@ -63,7 +69,7 @@ internal fun TextAvatar(
                 .align(Alignment.Center),
             text = text,
             style = originalFont.copy(fontSize = fontSize, lineHeight = lineHeight, letterSpacing = 0.sp),
-            color = colors.foreground,
+            color = foreground,
         )
     }
 }

@@ -54,8 +54,10 @@ fun ListSectionHeader(
                     heading()
                 },
                 text = title,
-                style = ElementTheme.typography.fontBodyLgMedium,
-                color = ElementTheme.colors.textPrimary,
+                // Omnia: a smaller title in the accent colour, like Android's and Telegram's settings, so a section's
+                // name doesn't read like one of its rows (the design jury's finding, 2026-11-13).
+                style = ElementTheme.typography.fontBodyMdMedium,
+                color = ElementTheme.colors.textActionAccent,
             )
             CompositionLocalProvider(
                 LocalTextStyle provides ElementTheme.typography.fontBodySmRegular,

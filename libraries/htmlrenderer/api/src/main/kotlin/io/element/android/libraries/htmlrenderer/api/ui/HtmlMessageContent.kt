@@ -83,7 +83,9 @@ import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.libraries.designsystem.components.linkify
 import io.element.android.libraries.designsystem.text.toPx
+import io.element.android.libraries.designsystem.theme.OmniaCodeRole
 import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.libraries.designsystem.theme.omniaThemeRoles
 import io.element.android.libraries.htmlrenderer.api.BlockNode
 import io.element.android.libraries.htmlrenderer.api.CodeBlockNode
 import io.element.android.libraries.htmlrenderer.api.DocumentNode
@@ -315,11 +317,16 @@ private fun CodeBlockView(
     val scrollState = rememberScrollState()
     val localClipboard = LocalClipboard.current
     val clipDataLabel = stringResource(CommonStrings.common_code_block)
+    // Omnia: with a VS Code theme, its code block background and syntax colours (OmniaCodeHighlight).
+    val omniaRoles = omniaThemeRoles()
+    val omniaCode = remember(node, omniaRoles) {
+        omniaRoles?.let { OmniaCodeHighlight.highlight(node.code, node.language, it.codeText) } ?: AnnotatedString(node.code)
+    }
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .border(width = 1.dp, color = ElementTheme.colors.borderInteractiveSecondary, shape = RoundedCornerShape(8.dp))
-            .background(ElementTheme.colors.bgSubtleSecondary)
+            .background(omniaRoles?.codeBackground ?: ElementTheme.colors.bgSubtleSecondary)
             .height(IntrinsicSize.Min)
             .combinedClickable(
                 interactionSource = null,
@@ -335,9 +342,9 @@ private fun CodeBlockView(
     ) {
         Text(
             modifier = Modifier.horizontalScroll(scrollState).padding(horizontal = 12.dp, vertical = 8.dp),
-            text = node.code,
+            text = omniaCode,
             style = ElementTheme.typography.fontBodySmRegular.copy(fontFamily = FontFamily.Monospace),
-            color = ElementTheme.colors.textPrimary,
+            color = omniaRoles?.codeText?.get(OmniaCodeRole.Plain) ?: ElementTheme.colors.textPrimary,
             softWrap = false,
         )
 

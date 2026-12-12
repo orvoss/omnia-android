@@ -14,6 +14,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.element.android.features.contentscanner.api.ContentScannerService
@@ -24,7 +25,11 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.media.MediaPreviewService
 import io.element.android.libraries.matrix.api.media.isPreviewEnabled
 import io.element.android.libraries.matrix.api.room.BaseRoom
+import io.element.android.libraries.omnia.omniaNsfwMode
+import io.element.android.libraries.omnia.toggleOmniaNsfwMode
 import kotlinx.collections.immutable.toImmutableSet
+import kotlinx.coroutines.launch
+import timber.log.Timber
 
 @SingleIn(RoomScope::class)
 @Inject
@@ -41,6 +46,8 @@ class TimelineProtectionPresenter(
             mediaPreviewService.mediaPreviewConfigFlow.mapState { config -> config.mediaPreviewValue }
         }.collectAsState()
         val roomInfo = room.roomInfoFlow.collectAsState()
+        val omniaNsfwMode = mediaPreviewService.omniaNsfwMode()
+        val coroutineScope = rememberCoroutineScope()
 
         val protectionState by remember {
             derivedStateOf {
@@ -58,6 +65,11 @@ class TimelineProtectionPresenter(
                 is TimelineProtectionEvent.ShowContent -> {
                     allowedEvents += setOfNotNull(event.eventId)
                 }
+                TimelineProtectionEvent.OmniaToggleNsfwMode -> coroutineScope.launch {
+                    // Turning it on hides again what was shown one by one.
+                    if (!omniaNsfwMode) allowedEvents.clear()
+                    mediaPreviewService.toggleOmniaNsfwMode().onFailure { Timber.w(it, "Omnia: couldn't toggle NSFW mode") }
+                }
                 is TimelineProtectionEvent.ValidateContent -> {
                     contentScannerService.scan(event.mediaSources, event.validationState)
                 }
@@ -67,6 +79,7 @@ class TimelineProtectionPresenter(
         return TimelineProtectionState(
             protectionState = protectionState,
             eventSink = ::handleEvent,
+            omniaNsfwMode = omniaNsfwMode,
         )
     }
 }

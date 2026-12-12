@@ -31,6 +31,8 @@ dependencies {
     implementation(projects.appconfig)
     implementation(projects.libraries.core)
     implementation(projects.libraries.androidutils)
+    // Omnia: chat photos' EXIF orientation (omnia/OmniaChatPhoto.kt).
+    implementation(libs.androidx.exifinterface)
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.encryptedDb)
     implementation(libs.serialization.json)
@@ -58,6 +60,15 @@ dependencies {
     implementation(projects.features.reportroom.api)
     implementation(projects.features.rolesandpermissions.api)
     implementation(projects.libraries.previewutils)
+    // Omnia
+    implementation(projects.libraries.omnia)
+    // Omnia: WhatsApp statuses as Stories (images through Coil, videos through media3).
+    implementation(projects.libraries.matrixmedia.api)
+    implementation(libs.coil.compose)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.ui)
+    implementation(projects.libraries.qrcode)
+    implementation(projects.services.appnavstate.api)
     api(projects.features.home.api)
 
     testCommonDependencies(libs, true)
@@ -73,4 +84,5 @@ dependencies {
     testImplementation(projects.libraries.sessionStorage.test)
     testImplementation(projects.libraries.push.test)
     testImplementation(projects.services.analytics.test)
+    testImplementation(projects.services.appnavstate.test)
 }

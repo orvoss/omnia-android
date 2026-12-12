@@ -30,9 +30,11 @@ import io.element.android.services.analytics.api.recordTransaction
 import io.element.android.services.analyticsproviders.api.recordChildTransaction
 import io.element.android.services.toolbox.api.systemclock.SystemClock
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import org.matrix.rustcomponents.sdk.DateDividerMode
 import org.matrix.rustcomponents.sdk.Membership
@@ -64,28 +66,76 @@ class RustRoomFactory(
     private val roomInfoMapper: RoomInfoMapper,
     private val analyticsService: AnalyticsService,
 ) {
-    private val dispatcher = dispatchers.computation.limitedParallelism(1)
-    private val mutex = Mutex()
+    // Omnia: allow concurrent room opens across different rooms instead of serializing behind a single thread/mutex,
+    // while still tracking in-flight work so destroy() cleans up safely and reusing warm live timelines on quick reopen.
+    private val dispatcher = dispatchers.io.limitedParallelism(8)
+    private val stateLock = Any()
+    private val inFlightJobs = HashSet<Job>()
     private val isDestroyed: AtomicBoolean = AtomicBoolean(false)
+    private val warmTimelines = OmniaWarmTimelineCache(systemClock)
+
+    init {
+        roomMembershipObserver.updates
+            .onEach { update ->
+                if (!update.isUserInRoom) {
+                    warmTimelines.evict(update.roomId)
+                }
+            }
+            .launchIn(sessionCoroutineScope)
+    }
 
     suspend fun destroy() {
         withContext(NonCancellable + dispatcher) {
-            mutex.withLock {
-                Timber.d("Destroying room factory")
+            Timber.d("Destroying room factory")
+            val activeJobs = synchronized(stateLock) {
                 isDestroyed.set(true)
+                inFlightJobs.toList()
+            }
+            warmTimelines.destroy()
+            activeJobs.forEach { it.join() }
+            warmTimelines.destroy()
+        }
+    }
+
+    private suspend inline fun <T> withActiveFactory(
+        roomId: RoomId,
+        crossinline onDestroyedAfterWork: (T) -> Unit = {},
+        crossinline block: suspend () -> T?,
+    ): T? = withContext(dispatcher) {
+        val job = coroutineContext.job
+        val registered = synchronized(stateLock) {
+            if (isDestroyed.get()) {
+                false
+            } else {
+                inFlightJobs.add(job)
+                true
+            }
+        }
+        if (!registered) {
+            Timber.d("Room factory is destroyed, returning null for $roomId")
+            return@withContext null
+        }
+        try {
+            val result = block()
+            if (isDestroyed.get()) {
+                if (result != null) onDestroyedAfterWork(result)
+                null
+            } else {
+                result
+            }
+        } finally {
+            synchronized(stateLock) {
+                inFlightJobs.remove(job)
             }
         }
     }
 
-    suspend fun getBaseRoom(roomId: RoomId): RustBaseRoom? = withContext(dispatcher) {
-        mutex.withLock {
-            if (isDestroyed.get()) {
-                Timber.d("Room factory is destroyed, returning null for $roomId")
-                return@withContext null
-            }
-            val room = awaitRoomInRoomList(roomId) ?: return@withContext null
-            getBaseRoom(sdkRoom = room, roomInfo = room.roomInfo())
-        }
+    suspend fun getBaseRoom(roomId: RoomId): RustBaseRoom? = withActiveFactory(
+        roomId = roomId,
+        onDestroyedAfterWork = { it.destroy() },
+    ) {
+        val room = awaitRoomInRoomList(roomId) ?: return@withActiveFactory null
+        getBaseRoom(sdkRoom = room, roomInfo = room.roomInfo())
     }
 
     private fun getBaseRoom(sdkRoom: Room, roomInfo: RoomInfo) = RustBaseRoom(
@@ -100,86 +150,91 @@ class RustRoomFactory(
         sessionCoroutineScope = sessionCoroutineScope,
     )
 
-    suspend fun getJoinedRoomOrPreview(roomId: RoomId, serverNames: List<String>): GetRoomResult? = withContext(dispatcher) {
-        mutex.withLock {
-            if (isDestroyed.get()) {
-                Timber.d("Room factory is destroyed, returning null for $roomId")
-                return@withContext null
-            }
+    suspend fun getJoinedRoomOrPreview(roomId: RoomId, serverNames: List<String>): GetRoomResult? = withActiveFactory(
+        roomId = roomId,
+        onDestroyedAfterWork = { it.room?.destroy() },
+    ) {
+        val sdkRoom = awaitRoomInRoomList(roomId) ?: return@withActiveFactory null
+        val roomInfo = sdkRoom.roomInfo()
 
-            val sdkRoom = awaitRoomInRoomList(roomId) ?: return@withLock null
-            val roomInfo = sdkRoom.roomInfo()
+        val parentTransaction = analyticsService.getLongRunningTransaction(AnalyticsLongRunningTransaction.OpenRoom)
 
-            val parentTransaction = analyticsService.getLongRunningTransaction(AnalyticsLongRunningTransaction.OpenRoom)
-
-            if (roomInfo.membership == Membership.JOINED) {
-                analyticsService.recordTransaction(
-                    name = "Get joined room",
-                    operation = "RustRoomFactory.getJoinedRoomOrPreview",
-                    parentTransaction = parentTransaction,
-                ) { transaction ->
-                    val hideThreadedEvents = featureFlagService.isFeatureEnabled(FeatureFlags.Threads)
-                    // Init the live timeline in the SDK from the Room
-                    val timeline = transaction.recordChildTransaction(
-                        operation = "sdkRoom.timelineWithConfiguration",
-                        description = "Get timeline from the SDK",
-                    ) {
-                        val isEncrypted = when (roomInfo.encryptionState) {
-                            EncryptionState.ENCRYPTED -> true
-                            EncryptionState.NOT_ENCRYPTED -> false
-                            EncryptionState.UNKNOWN -> null
-                        }
-                        val timelineFilter = timelineEventFilterFactory.create(
-                            joinRule = roomInfo.joinRule?.map(),
-                            isEncrypted = isEncrypted,
-                            excludedStateTypes = TimelineConfig.excludedEvents,
-                        )
-                        sdkRoom.timelineWithConfiguration(
-                            TimelineConfiguration(
-                                focus = TimelineFocus.Live(hideThreadedEvents = hideThreadedEvents),
-                                filter = timelineFilter?.let(TimelineFilter::EventFilter) ?: TimelineFilter.All,
-                                internalIdPrefix = "live",
-                                dateDividerMode = DateDividerMode.DAILY,
-                                trackReadReceipts = TimelineReadReceiptTracking.MESSAGE_LIKE_EVENTS,
-                                reportUtds = true,
-                            )
-                        )
-                    }
-
-                    GetRoomResult.Joined(
-                        JoinedRustRoom(
-                            baseRoom = getBaseRoom(sdkRoom, roomInfo),
-                            notificationSettingsService = notificationSettingsService,
-                            roomContentForwarder = roomContentForwarder,
-                            liveInnerTimeline = timeline,
-                            coroutineDispatchers = dispatchers,
-                            systemClock = systemClock,
-                            featureFlagService = featureFlagService,
-                        )
-                    )
+        if (roomInfo.membership == Membership.JOINED) {
+            analyticsService.recordTransaction(
+                name = "Get joined room",
+                operation = "RustRoomFactory.getJoinedRoomOrPreview",
+                parentTransaction = parentTransaction,
+            ) { transaction ->
+                val hideThreadedEvents = featureFlagService.isFeatureEnabled(FeatureFlags.Threads)
+                val isEncrypted = when (roomInfo.encryptionState) {
+                    EncryptionState.ENCRYPTED -> true
+                    EncryptionState.NOT_ENCRYPTED -> false
+                    EncryptionState.UNKNOWN -> null
                 }
-            } else {
-                analyticsService.recordTransaction(
-                    name = "Get preview of room",
-                    operation = "RustRoomFactory.getJoinedRoomOrPreview",
-                    parentTransaction = parentTransaction,
+                val joinRule = roomInfo.joinRule?.map()
+                val configKey = OmniaWarmTimelineCache.ConfigKey(
+                    hideThreadedEvents = hideThreadedEvents,
+                    isEncrypted = isEncrypted,
+                    joinRule = joinRule,
+                )
+                // Omnia: reuse a warm live timeline when reopening a recently closed chat instead of rebuilding from SQLite.
+                val timeline = warmTimelines.take(roomId, configKey) ?: transaction.recordChildTransaction(
+                    operation = "sdkRoom.timelineWithConfiguration",
+                    description = "Get timeline from the SDK",
                 ) {
-                    val preview = try {
-                        sdkRoom.previewRoom(via = serverNames)
-                    } catch (e: Exception) {
-                        Timber.e(e, "Failed to get room preview for $roomId")
-                        return@recordTransaction null
-                    }
-
-                    GetRoomResult.NotJoined(
-                        NotJoinedRustRoom(
-                            sessionId = sessionId,
-                            localRoom = getBaseRoom(sdkRoom, roomInfo),
-                            previewInfo = RoomPreviewInfoMapper.map(preview.info()),
-                            dispatcher = dispatcher,
+                    val timelineFilter = timelineEventFilterFactory.create(
+                        joinRule = joinRule,
+                        isEncrypted = isEncrypted,
+                        excludedStateTypes = TimelineConfig.excludedEvents,
+                    )
+                    sdkRoom.timelineWithConfiguration(
+                        TimelineConfiguration(
+                            focus = TimelineFocus.Live(hideThreadedEvents = hideThreadedEvents),
+                            filter = timelineFilter?.let(TimelineFilter::EventFilter) ?: TimelineFilter.All,
+                            internalIdPrefix = "live",
+                            dateDividerMode = DateDividerMode.DAILY,
+                            trackReadReceipts = TimelineReadReceiptTracking.MESSAGE_LIKE_EVENTS,
+                            reportUtds = true,
                         )
                     )
                 }
+
+                GetRoomResult.Joined(
+                    JoinedRustRoom(
+                        baseRoom = getBaseRoom(sdkRoom, roomInfo),
+                        notificationSettingsService = notificationSettingsService,
+                        roomContentForwarder = roomContentForwarder,
+                        liveInnerTimeline = timeline,
+                        coroutineDispatchers = dispatchers,
+                        systemClock = systemClock,
+                        featureFlagService = featureFlagService,
+                        onReleaseLiveTimeline = { released ->
+                            warmTimelines.put(roomId, configKey, released)
+                        },
+                    )
+                )
+            }
+        } else {
+            analyticsService.recordTransaction(
+                name = "Get preview of room",
+                operation = "RustRoomFactory.getJoinedRoomOrPreview",
+                parentTransaction = parentTransaction,
+            ) {
+                val preview = try {
+                    sdkRoom.previewRoom(via = serverNames)
+                } catch (e: Exception) {
+                    Timber.e(e, "Failed to get room preview for $roomId")
+                    return@recordTransaction null
+                }
+
+                GetRoomResult.NotJoined(
+                    NotJoinedRustRoom(
+                        sessionId = sessionId,
+                        localRoom = getBaseRoom(sdkRoom, roomInfo),
+                        previewInfo = RoomPreviewInfoMapper.map(preview.info()),
+                        dispatcher = dispatcher,
+                    )
+                )
             }
         }
     }

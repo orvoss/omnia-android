@@ -10,15 +10,20 @@ package io.element.android.features.enterprise.impl
 
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
-import io.element.android.compound.colors.SemanticColorsLightDark
 import io.element.android.features.enterprise.api.BugReportUrl
 import io.element.android.libraries.androidutils.json.JsonProvider
 import io.element.android.libraries.core.uri.ensureProtocol
+import io.element.android.libraries.matrix.api.accountprovider.AccountProvider
 import io.element.android.libraries.matrix.test.A_HOMESERVER_URL
 import io.element.android.libraries.matrix.test.A_SESSION_ID
 import io.element.android.libraries.matrix.test.FakeTemporaryMatrixClient
 import io.element.android.libraries.matrix.test.FakeTemporaryMatrixClientFactory
 import io.element.android.libraries.matrix.test.accountprovider.anAccountProviderGeneric
+import io.element.android.libraries.omnia.InMemoryOmniaServer
+import io.element.android.libraries.omnia.OmniaRemoteClientConfig
+import io.element.android.libraries.omnia.OmniaServer
+import io.element.android.libraries.omnia.OmniaServerConfig
+import io.element.android.libraries.omnia.omniaSemanticColors
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.testCoroutineDispatchers
@@ -28,22 +33,49 @@ import kotlinx.serialization.json.Json
 import org.junit.Test
 
 class DefaultEnterpriseServiceTest {
+    private val configuredServer = OmniaServerConfig(
+        baseUrl = "https://matrix.example.com:8448",
+        serverName = "example.com",
+    )
+
     @Test
-    fun accountProviderAllowList() = runTest {
-        val defaultEnterpriseService = createDefaultEnterpriseService()
-        assertThat(defaultEnterpriseService.accountProviderAllowList()).isEmpty()
+    fun `accountProviderAllowList reflects configured server`() = runTest {
+        val unconfigured = createDefaultEnterpriseService(omniaServer = InMemoryOmniaServer())
+        assertThat(unconfigured.accountProviderAllowList()).isEmpty()
+
+        val configured = createDefaultEnterpriseService(omniaServer = InMemoryOmniaServer(configuredServer))
+        assertThat(configured.accountProviderAllowList().map { it.serverNameOrBaseUrl() })
+            .containsExactly("matrix.example.com:8448")
     }
 
     @Test
-    fun `canConnectToAnyAccountProvider is always true`() = runTest {
-        val defaultEnterpriseService = createDefaultEnterpriseService()
-        assertThat(defaultEnterpriseService.canConnectToAnyAccountProvider()).isTrue()
+    fun `canConnectToAnyAccountProvider is true for normal builds and false for e2e`() = runTest {
+        assertThat(createDefaultEnterpriseService(omniaServer = InMemoryOmniaServer()).canConnectToAnyAccountProvider()).isTrue()
+        assertThat(
+            createDefaultEnterpriseService(omniaServer = InMemoryOmniaServer(configuredServer, isE2eTest = true)).canConnectToAnyAccountProvider()
+        ).isFalse()
     }
 
     @Test
-    fun `isAllowedToConnectToAccountProvider is true for all account providers`() = runTest {
-        val defaultEnterpriseService = createDefaultEnterpriseService()
-        assertThat(defaultEnterpriseService.isAllowedToConnectToAccountProvider(anAccountProviderGeneric())).isTrue()
+    fun `isAllowedToConnectToAccountProvider configures runtime server on normal builds`() = runTest {
+        val server = InMemoryOmniaServer(
+            fetcher = { _, _ -> OmniaRemoteClientConfig(serverName = "example.com", namespace = "org.example.omnia") }
+        )
+        val service = createDefaultEnterpriseService(omniaServer = server)
+        assertThat(service.isAllowedToConnectToAccountProvider(AccountProvider.Generic("https://matrix.example.com:8448/"))).isTrue()
+        assertThat(server.baseUrl).isEqualTo("https://matrix.example.com:8448")
+        assertThat(server.serverName).isEqualTo("example.com")
+        assertThat(server.namespace).isEqualTo("org.example.omnia")
+    }
+
+    @Test
+    fun `isAllowedToConnectToAccountProvider is locked to e2e server in e2e builds`() = runTest {
+        val e2eServer = InMemoryOmniaServer(configuredServer, isE2eTest = true)
+        val service = createDefaultEnterpriseService(omniaServer = e2eServer)
+        assertThat(service.isAllowedToConnectToAccountProvider(anAccountProviderGeneric())).isFalse()
+        assertThat(
+            service.isAllowedToConnectToAccountProvider(AccountProvider.Generic("https://matrix.example.com:8448/"))
+        ).isTrue()
     }
 
     @Test
@@ -57,8 +89,9 @@ class DefaultEnterpriseServiceTest {
         val defaultEnterpriseService = createDefaultEnterpriseService()
         defaultEnterpriseService.semanticColorsFlow(null).test {
             val initialState = awaitItem()
-            assertThat(initialState).isEqualTo(SemanticColorsLightDark.default)
-            awaitComplete()
+            assertThat(initialState).isEqualTo(omniaSemanticColors)
+            // Omnia: the flow follows the colours picked in Settings, so it doesn't complete.
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -77,8 +110,9 @@ class DefaultEnterpriseServiceTest {
         val defaultEnterpriseService = createDefaultEnterpriseService()
         defaultEnterpriseService.semanticColorsFlow(A_SESSION_ID).test {
             val initialState = awaitItem()
-            assertThat(initialState).isEqualTo(SemanticColorsLightDark.default)
-            awaitComplete()
+            assertThat(initialState).isEqualTo(omniaSemanticColors)
+            // Omnia: the flow follows the colours picked in Settings, so it doesn't complete.
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -89,9 +123,12 @@ class DefaultEnterpriseServiceTest {
     }
 
     @Test
-    fun `firebasePushGateway returns null`() = runTest {
-        val defaultEnterpriseService = createDefaultEnterpriseService()
-        assertThat(defaultEnterpriseService.firebasePushGateway()).isNull()
+    fun `firebasePushGateway returns configured server Sygnal or null when unconfigured`() = runTest {
+        val unconfigured = createDefaultEnterpriseService(omniaServer = InMemoryOmniaServer())
+        assertThat(unconfigured.firebasePushGateway()).isNull()
+
+        val configured = createDefaultEnterpriseService(omniaServer = InMemoryOmniaServer(configuredServer))
+        assertThat(configured.firebasePushGateway()).isEqualTo("https://matrix.example.com:8448/_matrix/push/v1/notify")
     }
 
     @Test
@@ -101,11 +138,17 @@ class DefaultEnterpriseServiceTest {
     }
 
     @Test
-    fun `bugReportUrlFlow only emits UseDefault`() = runTest {
-        val defaultEnterpriseService = createDefaultEnterpriseService()
-        defaultEnterpriseService.bugReportUrlFlow(A_SESSION_ID).test {
-            assertThat(awaitItem()).isEqualTo(BugReportUrl.UseDefault)
-            awaitComplete()
+    fun `bugReportUrlFlow emits configured server rageshake URL or Disabled`() = runTest {
+        val unconfigured = createDefaultEnterpriseService(omniaServer = InMemoryOmniaServer())
+        unconfigured.bugReportUrlFlow(A_SESSION_ID).test {
+            assertThat(awaitItem()).isEqualTo(BugReportUrl.Disabled)
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        val configured = createDefaultEnterpriseService(omniaServer = InMemoryOmniaServer(configuredServer))
+        configured.bugReportUrlFlow(A_SESSION_ID).test {
+            assertThat(awaitItem()).isEqualTo(BugReportUrl.Custom("https://matrix.example.com:8448/_omnia/rageshake/api/submit"))
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -136,10 +179,12 @@ class DefaultEnterpriseServiceTest {
 
     private fun TestScope.createDefaultEnterpriseService(
         client: FakeTemporaryMatrixClient = FakeTemporaryMatrixClient(),
-        jsonProvider: JsonProvider = { Json }
+        jsonProvider: JsonProvider = { Json },
+        omniaServer: OmniaServer = InMemoryOmniaServer(configuredServer),
     ) = DefaultEnterpriseService(
         temporaryMatrixClientFactory = FakeTemporaryMatrixClientFactory(createResult = { Result.success(client) }),
         jsonProvider = jsonProvider,
         dispatchers = testCoroutineDispatchers(),
+        omniaServer = omniaServer,
     )
 }

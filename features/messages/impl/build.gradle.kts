@@ -39,6 +39,8 @@ dependencies {
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.matrixui)
+    // Omnia
+    implementation(projects.libraries.omnia)
     implementation(projects.libraries.matrixmedia.api)
     implementation(projects.libraries.designsystem)
     implementation(projects.libraries.textcomposer.impl)
@@ -68,6 +70,7 @@ dependencies {
     implementation(projects.services.appnavstate.api)
     implementation(projects.services.toolbox.api)
     implementation(libs.coil.compose)
+    implementation(libs.lottie.compose) // Omnia: Google's animated emoji for reactions
     implementation(libs.jsoup)
     implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.media3.exoplayer)

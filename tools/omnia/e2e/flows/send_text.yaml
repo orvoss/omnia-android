@@ -1,0 +1,10 @@
+# In an open chat: sends ${TEXT}.
+appId: ${APP_ID}
+---
+- tapOn:
+    id: "text_editor"
+- inputText: ${TEXT}
+- tapOn: "Send( message)?"
+- extendedWaitUntil:
+    visible: ${TEXT}
+    timeout: 15000

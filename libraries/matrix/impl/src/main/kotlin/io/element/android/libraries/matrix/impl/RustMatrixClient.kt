@@ -37,6 +37,8 @@ import io.element.android.libraries.matrix.api.linknewdevice.LinkDesktopHandler
 import io.element.android.libraries.matrix.api.linknewdevice.LinkMobileHandler
 import io.element.android.libraries.matrix.api.media.MatrixMediaLoader
 import io.element.android.libraries.matrix.api.media.MediaSource
+import io.element.android.libraries.matrix.api.notification.LoadedRoomEvent
+import io.element.android.libraries.matrix.api.notification.SyncedRoomReaction
 import io.element.android.libraries.matrix.api.oauth.AccountManagementAction
 import io.element.android.libraries.matrix.api.paths.SessionPaths
 import io.element.android.libraries.matrix.api.room.BaseRoom
@@ -55,6 +57,7 @@ import io.element.android.libraries.matrix.api.scanner.ContentScanner
 import io.element.android.libraries.matrix.api.search.SearchBackfillStrategy
 import io.element.android.libraries.matrix.api.spaces.SpaceService
 import io.element.android.libraries.matrix.api.sync.SyncState
+import io.element.android.libraries.matrix.api.todevice.CustomToDeviceMessage
 import io.element.android.libraries.matrix.api.user.MatrixSearchUserResults
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.api.user.UserStatus
@@ -66,6 +69,7 @@ import io.element.android.libraries.matrix.impl.linknewdevice.RustQrCodeDataPars
 import io.element.android.libraries.matrix.impl.media.RustMediaLoader
 import io.element.android.libraries.matrix.impl.media.RustMediaPreviewService
 import io.element.android.libraries.matrix.impl.notification.RustNotificationService
+import io.element.android.libraries.matrix.impl.notification.TimelineEventToNotificationContentMapper
 import io.element.android.libraries.matrix.impl.notificationsettings.RustNotificationSettingsService
 import io.element.android.libraries.matrix.impl.oauth.toRustAction
 import io.element.android.libraries.matrix.impl.pushers.RustPushersService
@@ -96,6 +100,7 @@ import io.element.android.libraries.matrix.impl.util.cancelAndDestroy
 import io.element.android.libraries.matrix.impl.util.mxCallbackFlow
 import io.element.android.libraries.matrix.impl.verification.RustSessionVerificationService
 import io.element.android.libraries.matrix.impl.workmanager.PerformDatabaseVacuumRequestBuilder
+import io.element.android.libraries.omnia.OmniaReactionNotifications
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.libraries.workmanager.api.WorkManagerRequestType
 import io.element.android.libraries.workmanager.api.WorkManagerScheduler
@@ -109,12 +114,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
@@ -137,12 +144,18 @@ import org.matrix.rustcomponents.sdk.NotificationProcessSetup
 import org.matrix.rustcomponents.sdk.PowerLevels
 import org.matrix.rustcomponents.sdk.ProfileListener
 import org.matrix.rustcomponents.sdk.RoomInfoListener
+import org.matrix.rustcomponents.sdk.RoomMessageLikeEvent
+import org.matrix.rustcomponents.sdk.RoomMessageLikeEventsListener
 import org.matrix.rustcomponents.sdk.SendQueueRoomErrorListener
 import org.matrix.rustcomponents.sdk.TaskHandle
+import org.matrix.rustcomponents.sdk.ToDeviceMessage
+import org.matrix.rustcomponents.sdk.ToDeviceMessageListener
 import org.matrix.rustcomponents.sdk.TotalUnreadNotificationsListener
+import org.matrix.rustcomponents.sdk.TypingNotificationsListener
 import org.matrix.rustcomponents.sdk.UserProfile
 import org.matrix.rustcomponents.sdk.use
 import timber.log.Timber
+import uniffi.ruma_events.MessageLikeEventType
 import java.io.File
 import java.util.Optional
 import java.util.concurrent.atomic.AtomicBoolean
@@ -942,6 +955,104 @@ class RustMatrixClient(
     override suspend fun setAccountData(eventType: String, content: String): Result<Unit> = withContext(sessionDispatcher) {
         runCatchingExceptions {
             innerClient.setAccountData(eventType, content)
+        }
+    }
+
+    // Omnia: omnia's server pokes every device with one when omnia's account data changes.
+    override fun customToDeviceMessages(eventTypes: List<String>): Flow<CustomToDeviceMessage> = mxCallbackFlow {
+        innerClient.subscribeToCustomToDeviceMessages(eventTypes, object : ToDeviceMessageListener {
+            override fun onMessage(message: ToDeviceMessage) {
+                val senderId = runCatching { UserId(message.senderId) }.getOrNull() ?: return
+                channel.trySend(CustomToDeviceMessage(message.eventType, senderId, message.content, message.encryptionInfo != null))
+            }
+        })
+    }
+        .buffer(Channel.UNLIMITED)
+
+    // Omnia: decrypted synced reactions for encrypted-room reaction notifications.
+    override fun observeRoomReactions(roomId: RoomId): Flow<SyncedRoomReaction> = callbackFlow {
+        val taskHandle = tryOrNull(onException = { Timber.w(it, "Failed to subscribe to reactions in $roomId") }) {
+            innerClient.getRoom(roomId.value)?.use { room ->
+                room.subscribeToMessageLikeEvents(
+                    MessageLikeEventType.Reaction,
+                    object : RoomMessageLikeEventsListener {
+                        override fun onEvent(event: RoomMessageLikeEvent) {
+                            val parsed = OmniaReactionNotifications.parseContent(event.contentJson) ?: return
+                            val senderId = runCatching { UserId(event.sender) }.getOrNull() ?: return
+                            val eventId = runCatching { EventId(event.eventId) }.getOrNull() ?: return
+                            val reactedEventId = runCatching { EventId(parsed.reactedEventId) }.getOrNull() ?: return
+                            trySend(
+                                SyncedRoomReaction(
+                                    roomId = roomId,
+                                    eventId = eventId,
+                                    senderId = senderId,
+                                    timestamp = event.timestamp.toLong(),
+                                    reactedEventId = reactedEventId,
+                                    key = parsed.key,
+                                )
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        if (taskHandle == null) {
+            close()
+            return@callbackFlow
+        }
+        awaitClose {
+            taskHandle.cancelAndDestroy()
+        }
+    }
+        .buffer(Channel.UNLIMITED)
+        .flowOn(sessionDispatcher)
+
+    // Omnia: loads and decrypts a room event locally for encrypted-room reaction notifications.
+    override suspend fun loadRoomEvent(roomId: RoomId, eventId: EventId): Result<LoadedRoomEvent?> = withContext(sessionDispatcher) {
+        runCatchingExceptions {
+            innerClient.getRoom(roomId.value)?.use { room ->
+                val event = room.loadOrFetchEvent(eventId.value)
+                val (senderId, content) = TimelineEventToNotificationContentMapper().mapWithSender(event).getOrThrow()
+                LoadedRoomEvent(senderId = senderId, content = content)
+            }
+        }
+    }
+
+    // Omnia: typing notices for the chat list without building a full JoinedRoom / Rust timeline.
+    override fun observeRoomTypingMembers(roomId: RoomId): Flow<List<UserId>> = callbackFlow {
+        trySend(emptyList())
+        val taskHandle = tryOrNull(onException = { Timber.w(it, "Failed to subscribe to typing in $roomId") }) {
+            innerClient.getRoom(roomId.value)?.use { room ->
+                room.subscribeToTypingNotifications(
+                    object : TypingNotificationsListener {
+                        override fun call(typingUserIds: List<String>) {
+                            trySend(
+                                typingUserIds
+                                    .filter { it != sessionId.value }
+                                    .map(::UserId)
+                            )
+                        }
+                    }
+                )
+            }
+        }
+        if (taskHandle == null) {
+            close()
+            return@callbackFlow
+        }
+        awaitClose {
+            taskHandle.cancelAndDestroy()
+        }
+    }
+        .distinctUntilChanged()
+        .flowOn(sessionDispatcher)
+
+    // Omnia: member display name for chat list typing without building a full JoinedRoom / Rust timeline.
+    override suspend fun getRoomMemberDisplayName(roomId: RoomId, userId: UserId): Result<String?> = withContext(sessionDispatcher) {
+        runCatchingExceptions {
+            innerClient.getRoom(roomId.value)?.use { room ->
+                room.memberDisplayName(userId.value)
+            }
         }
     }
 

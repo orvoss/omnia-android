@@ -82,6 +82,18 @@ object ElementTheme {
 internal val LocalCompoundColors = staticCompositionLocalOf { compoundColorsLight }
 
 /**
+ * Omnia: uses [colors] for [content], e.g. white text on Omnia's coloured message bubbles.
+ */
+@Composable
+fun ProvideCompoundColors(colors: SemanticColors, content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalCompoundColors provides colors,
+        LocalContentColor provides colors.textPrimary,
+        content = content,
+    )
+}
+
+/**
  * Sets up the theme for the application, or a part of it.
  *
  * @param theme the [Theme] to use. Defaults to [Theme.Dark] or [Theme.Light] based on the system setting.

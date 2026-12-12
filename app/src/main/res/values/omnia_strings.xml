@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Omnia: overrides of upstream Element-branded strings, kept out of upstream localazy.xml files for clean merges. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation,UnusedResources">
+    <string name="screen_onboarding_welcome_title">"Welcome to omnia"</string>
+    <string name="screen_notification_settings_sound_element_default">"omnia Default"</string>
+    <string name="screen_notification_settings_sound_element_fade">"omnia Fade"</string>
+    <string name="screen_room_timeline_legacy_call">"Unsupported call."</string>
+    <string name="element_call" translatable="false">Call</string>
+    <string name="screen_incoming_call_subtitle_android">"Incoming Call"</string>
+    <string name="call_invalid_audio_device_bluetooth_devices_disabled">"Calls do not support using Bluetooth audio devices in this Android version. Please select a different audio device."</string>
+    <string name="screen_advanced_settings_element_call_base_url">"Custom Call Base URL"</string>
+    <string name="screen_advanced_settings_element_call_base_url_description">"Set a custom base URL for calls."</string>
+</resources>

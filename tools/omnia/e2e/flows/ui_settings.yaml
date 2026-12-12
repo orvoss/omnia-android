@@ -1,0 +1,16 @@
+# UI hill climb: opens Settings from the profile picture's menu on the chat list.
+appId: ${APP_ID}
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Inbox"
+    timeout: 30000
+# The profile picture: "Settings", or Element's "with required action" label when its red dot shows.
+- tapOn: "Settings.*"
+- extendedWaitUntil:
+    visible: "Accounts"
+    timeout: 10000
+- tapOn:
+    text: "Settings"
+    below: "Accounts"
+- waitForAnimationToEnd

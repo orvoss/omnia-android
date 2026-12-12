@@ -16,6 +16,8 @@ import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.room.CreateTimelineParams
+import io.element.android.libraries.matrix.api.room.JoinedRoom
+import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.AN_EVENT_ID_2
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
@@ -24,6 +26,7 @@ import io.element.android.libraries.matrix.test.timeline.FakeTimeline
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -110,11 +113,43 @@ class ForwardMessagesPresenterTest {
             assertThat(timeline.closeCounter).isEqualTo(1)
         }
     }
+
+    @Test
+    fun `present - duplicate onRoomSelected while forwarding is ignored`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var forwardCalls = 0
+        val timeline = FakeTimeline().apply {
+            forwardEventsLambda = { _, _ ->
+                forwardCalls++
+                Result.success(Unit)
+            }
+        }
+        val room = object : JoinedRoom by FakeJoinedRoom() {
+            override suspend fun createTimeline(createTimelineParams: CreateTimelineParams): Result<Timeline> {
+                gate.await()
+                return Result.success(timeline)
+            }
+        }
+        val presenter = createForwardMessagesPresenter(fakeRoom = room)
+        moleculeFlow(RecompositionMode.Immediate) {
+            presenter.present()
+        }.test {
+            skipItems(1)
+            val summary = aRoomSummary()
+            presenter.onRoomSelected(listOf(summary.roomId))
+            assertThat(awaitItem().forwardAction.isLoading()).isTrue()
+            // Second tap while in flight should be ignored.
+            presenter.onRoomSelected(listOf(summary.roomId))
+            gate.complete(Unit)
+            assertThat(awaitItem().forwardAction).isEqualTo(AsyncAction.Success(listOf(summary.roomId)))
+            assertThat(forwardCalls).isEqualTo(1)
+        }
+    }
 }
 
 fun TestScope.createForwardMessagesPresenter(
     eventIds: List<EventId> = listOf(AN_EVENT_ID),
-    fakeRoom: FakeJoinedRoom = FakeJoinedRoom(),
+    fakeRoom: JoinedRoom = FakeJoinedRoom(),
 ) = ForwardMessagesPresenter(
     eventIds = eventIds,
     room = fakeRoom,

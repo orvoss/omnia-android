@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.text.toDp
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.libraries.omnia.LocalOmniaPlayback
 import io.element.android.libraries.designsystem.utils.OnLifecycleEvent
 import io.element.android.libraries.mediaviewer.api.MediaInfo
 import io.element.android.libraries.mediaviewer.api.helper.formatFileExtensionAndSize
@@ -114,6 +116,12 @@ private fun ExoPlayerMediaAudioView(
     audioFocus: AudioFocus?,
     modifier: Modifier = Modifier,
 ) {
+    // Omnia: audio messages respect synced volume and stay audible even when videos are muted.
+    val omniaPlaybackState by LocalOmniaPlayback.current.state.collectAsState()
+    LaunchedEffect(exoPlayer, omniaPlaybackState.audioVolume) {
+        exoPlayer.volume = omniaPlaybackState.audioVolume
+    }
+
     var mediaPlayerControllerState: MediaPlayerControllerState by remember {
         mutableStateOf(
             MediaPlayerControllerState(

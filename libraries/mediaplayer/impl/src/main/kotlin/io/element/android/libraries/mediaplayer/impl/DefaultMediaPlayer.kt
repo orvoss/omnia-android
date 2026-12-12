@@ -18,6 +18,7 @@ import io.element.android.libraries.audio.api.AudioFocusRequester
 import io.element.android.libraries.di.RoomScope
 import io.element.android.libraries.di.annotations.SessionCoroutineScope
 import io.element.android.libraries.mediaplayer.api.MediaPlayer
+import io.element.android.libraries.omnia.OmniaPlaybackSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -41,6 +42,8 @@ class DefaultMediaPlayer(
     @SessionCoroutineScope
     sessionCoroutineScope: CoroutineScope,
     private val audioFocus: AudioFocus,
+    // Omnia: synced playback volume (voice/audio stays audible even when videos are muted).
+    private val omniaPlaybackSettings: OmniaPlaybackSettings = OmniaPlaybackSettings.None,
 ) : MediaPlayer {
     private val listener = object : SimplePlayer.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -81,11 +84,19 @@ class DefaultMediaPlayer(
         }
     }
 
+    private var job: Job? = null
+    private var volumeJob: Job? = null
+
     init {
         player.addListener(listener)
+        // Omnia: keep voice/audio volume aligned with synced playback settings.
+        player.setVolume(omniaPlaybackSettings.state.value.audioVolume)
+        volumeJob = sessionCoroutineScope.launch {
+            omniaPlaybackSettings.state.collect { playback ->
+                player.setVolume(playback.audioVolume)
+            }
+        }
     }
-
-    private var job: Job? = null
 
     private val _state = MutableStateFlow(
         MediaPlayer.State(
@@ -164,6 +175,7 @@ class DefaultMediaPlayer(
     }
 
     override fun close() {
+        volumeJob?.cancel()
         player.release()
     }
 

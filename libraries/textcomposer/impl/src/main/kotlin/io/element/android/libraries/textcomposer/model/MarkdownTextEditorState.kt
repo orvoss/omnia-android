@@ -27,6 +27,7 @@ import io.element.android.libraries.matrix.api.core.toRoomIdOrAlias
 import io.element.android.libraries.matrix.api.permalink.PermalinkBuilder
 import io.element.android.libraries.matrix.api.room.IntentionalMention
 import io.element.android.libraries.textcomposer.components.markdown.StableCharSequence
+import io.element.android.libraries.textcomposer.mentions.MentionSpan
 import io.element.android.libraries.textcomposer.mentions.MentionSpanProvider
 import io.element.android.libraries.textcomposer.mentions.MentionType
 import io.element.android.libraries.textcomposer.mentions.ResolvedSuggestion
@@ -151,7 +152,9 @@ class MarkdownTextEditorState(
                         when (mention.type) {
                             is MentionType.User -> {
                                 permalinkBuilder.permalinkForUser(mention.type.userId).getOrNull()?.let { link ->
-                                    replace(start, end, "[${mention.type.userId}]($link)")
+                                    // Omnia: the mention's name (as shown in the pill), not the user ID, which chat previews, notifications and
+                                    // other clients showed as "@instagram_123:server".
+                                    replace(start, end, "[${omniaMentionText(mention)}]($link)")
                                 }
                             }
                             is MentionType.Everyone -> {
@@ -221,4 +224,11 @@ fun rememberMarkdownTextEditorState(
     initialFocus: Boolean = false,
 ): MarkdownTextEditorState {
     return rememberSaveable(saver = MarkdownTextEditorStateSaver) { MarkdownTextEditorState(initialText, initialFocus) }
+}
+
+// Omnia: a user mention's link text: the name its pill shows, else the user ID. Markdown's own characters are escaped.
+private fun omniaMentionText(mention: MentionSpan): String {
+    val shown = mention.displayText.toString()
+    val text = shown.ifBlank { (mention.type as MentionType.User).userId.value }
+    return text.replace(Regex("""([\\\[\]*_`])"""), """\\$1""")
 }

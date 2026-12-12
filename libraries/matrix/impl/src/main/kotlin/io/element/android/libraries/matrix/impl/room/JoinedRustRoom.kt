@@ -24,6 +24,7 @@ import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.notificationsettings.NotificationSettingsService
 import io.element.android.libraries.matrix.api.room.BaseRoom
 import io.element.android.libraries.matrix.api.room.CreateTimelineParams
+import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.room.IntentionalMention
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.room.RoomNotificationSettingsState
@@ -91,6 +92,7 @@ import timber.log.Timber
 import uniffi.matrix_sdk.RoomPowerLevelChanges
 import uniffi.matrix_sdk_ui.TimelineEventFocusThreadMode
 import uniffi.matrix_sdk_ui.TimelineReadReceiptTracking
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import org.matrix.rustcomponents.sdk.IdentityStatusChange as RustIdentityStateChange
 import org.matrix.rustcomponents.sdk.KnockRequest as InnerKnockRequest
@@ -104,10 +106,14 @@ class JoinedRustRoom(
     private val systemClock: SystemClock,
     private val roomContentForwarder: RoomContentForwarder,
     private val featureFlagService: FeatureFlagService,
+    // Omnia: returns the live Rust timeline to the warm cache on destroy when this room was opened as a chat.
+    private val onReleaseLiveTimeline: ((InnerTimeline) -> Unit)? = null,
 ) : JoinedRoom, BaseRoom by baseRoom {
     // Create a dispatcher for all room methods...
     private val roomDispatcher = coroutineDispatchers.io.limitedParallelism(32)
     private val innerRoom = baseRoom.innerRoom
+    private val hasSubscribedToSync = AtomicBoolean(false)
+    private val leftOrForgotten = AtomicBoolean(false)
 
     override val roomTypingMembersFlow: Flow<List<UserId>> = mxCallbackFlow {
         val initial = emptyList<UserId>()
@@ -151,7 +157,22 @@ class JoinedRustRoom(
 
     override val roomNotificationSettingsStateFlow = MutableStateFlow<RoomNotificationSettingsState>(RoomNotificationSettingsState.Unknown)
 
-    override val liveTimeline = liveInnerTimeline.map(mode = Timeline.Mode.Live)
+    override val liveTimeline = liveInnerTimeline.map(
+        mode = Timeline.Mode.Live,
+        onCloseInner = {
+            val release = onReleaseLiveTimeline
+            if (
+                release != null &&
+                hasSubscribedToSync.get() &&
+                !leftOrForgotten.get() &&
+                roomInfoFlow.value.currentUserMembership == CurrentUserMembership.JOINED
+            ) {
+                release(liveInnerTimeline)
+            } else {
+                liveInnerTimeline.close()
+            }
+        },
+    )
 
     override val threadsListService: ThreadsListService = RustThreadsListService(
         inner = innerRoom.threadListService(),
@@ -564,6 +585,20 @@ class JoinedRustRoom(
         }
     }
 
+    // Omnia: mark rooms opened as chats (which subscribe to sync) so their live timeline can be cached on close.
+    override suspend fun subscribeToSync() {
+        hasSubscribedToSync.set(true)
+        baseRoom.subscribeToSync()
+    }
+
+    override suspend fun leave(): Result<Unit> = baseRoom.leave().onSuccess {
+        leftOrForgotten.set(true)
+    }
+
+    override suspend fun forget(): Result<Unit> = baseRoom.forget().onSuccess {
+        leftOrForgotten.set(true)
+    }
+
     override fun close() = destroy()
 
     override fun destroy() {
@@ -575,6 +610,7 @@ class JoinedRustRoom(
 
     private fun InnerTimeline.map(
         mode: Timeline.Mode,
+        onCloseInner: () -> Unit = { close() },
     ): Timeline {
         val timelineCoroutineScope = roomCoroutineScope.childScope(coroutineDispatchers.main, "TimelineScope-$roomId-$this")
         return RustTimeline(
@@ -585,6 +621,7 @@ class JoinedRustRoom(
             coroutineScope = timelineCoroutineScope,
             dispatcher = roomDispatcher,
             roomContentForwarder = roomContentForwarder,
+            onCloseInner = onCloseInner,
         )
     }
 }

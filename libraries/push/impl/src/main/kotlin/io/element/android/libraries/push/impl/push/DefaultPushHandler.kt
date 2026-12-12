@@ -19,10 +19,14 @@ import io.element.android.libraries.push.impl.history.PushHistoryService
 import io.element.android.libraries.push.impl.history.onDiagnosticPush
 import io.element.android.libraries.push.impl.history.onInvalidPushReceived
 import io.element.android.libraries.push.impl.history.onUnableToRetrieveSession
+import io.element.android.libraries.omnia.OmniaRelay
 import io.element.android.libraries.push.impl.notifications.NotificationResultProcessor
+import io.element.android.libraries.push.impl.omnia.OmniaReadElsewhereCleaner
+import io.element.android.libraries.push.impl.omnia.OmniaRelayPushes
 import io.element.android.libraries.push.impl.test.DefaultTestPush
 import io.element.android.libraries.push.impl.troubleshoot.DiagnosticPushHandler
 import io.element.android.libraries.push.impl.workmanager.SyncPendingNotificationsRequestBuilder
+import io.element.android.libraries.pushproviders.api.OmniaUnreadCountPush
 import io.element.android.libraries.pushproviders.api.PushData
 import io.element.android.libraries.pushproviders.api.PushHandler
 import io.element.android.libraries.pushstore.api.UserPushStoreFactory
@@ -57,6 +61,10 @@ class DefaultPushHandler(
     private val syncPendingNotificationsRequestFactory: SyncPendingNotificationsRequestBuilder.Factory,
     resultProcessor: NotificationResultProcessor,
     private val dispatchers: CoroutineDispatchers,
+    // Omnia: pushes of the device relay (another phone's calls), not Matrix events.
+    private val omniaRelayPushes: OmniaRelayPushes,
+    // Omnia: clears notifications of chats read on another device.
+    private val omniaReadElsewhereCleaner: OmniaReadElsewhereCleaner,
 ) : PushHandler {
     init {
         resultProcessor.start()
@@ -84,14 +92,26 @@ class DefaultPushHandler(
             incrementPushDataStore.incrementPushCounter()
         }
 
-        // Diagnostic Push
-        if (pushData.eventId == DefaultTestPush.TEST_EVENT_ID) {
+        // Omnia: the device relay's push.
+        if (OmniaRelay.isRelayRoom(pushData.roomId.value)) {
+            omniaRelayPushes.handle(pushData)
+        } else if (pushData.eventId == DefaultTestPush.TEST_EVENT_ID) {
+            // Diagnostic Push
             pushHistoryService.onDiagnosticPush(providerInfo)
             diagnosticPushHandler.handlePush()
             false
         } else {
             handleInternal(pushData, providerInfo)
         }
+    }
+
+    // Omnia: the unread count changed, so a chat was read somewhere: clear the notifications of chats now read.
+    override suspend fun handleOmniaUnreadCount(push: OmniaUnreadCountPush, providerInfo: String): Boolean = withContext(dispatchers.io) {
+        val userId = pushClientSecret.getUserIdFromSecret(push.clientSecret) ?: return@withContext false
+        Timber.tag(loggerTag.value).d("## unread count push (${push.unread}) from $providerInfo")
+        runCatching { omniaReadElsewhereCleaner.clearRead(userId) }
+            .onFailure { Timber.tag(loggerTag.value).w(it, "Omnia: couldn't clear notifications read elsewhere") }
+            .isSuccess
     }
 
     override suspend fun handleInvalid(providerInfo: String, data: String) = withContext(dispatchers.computation) {

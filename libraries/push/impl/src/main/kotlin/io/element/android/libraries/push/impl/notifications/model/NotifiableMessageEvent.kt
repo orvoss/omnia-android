@@ -44,6 +44,8 @@ data class NotifiableMessageEvent(
     override val isUpdated: Boolean = false,
     val type: String = EventType.MESSAGE,
     val hasMentionOrReply: Boolean = false,
+    // Omnia: the room the message is really in, when it shows under its merged chat's main room ([roomId]).
+    val omniaRoomId: String? = null,
 ) : NotifiableEvent {
     override val description: String = body.orEmpty()
 

@@ -34,6 +34,7 @@ dependencies {
     implementation(projects.libraries.matrixui)
     implementation(projects.libraries.sessionStorage.api)
     implementation(projects.libraries.designsystem)
+    implementation(projects.libraries.omnia)
     implementation(projects.libraries.uiStrings)
     api(projects.libraries.roomselect.api)
 

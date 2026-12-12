@@ -10,10 +10,12 @@ package io.element.android.libraries.roomselect.impl
 
 import androidx.compose.foundation.text.input.TextFieldState
 import io.element.android.libraries.designsystem.theme.components.SearchBarResultState
+import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.ui.components.switchaccount.OtherAccount
 import io.element.android.libraries.matrix.ui.model.SelectRoomInfo
 import io.element.android.libraries.roomselect.api.RoomSelectMode
+import io.element.android.libraries.roomselect.impl.omnia.OmniaRoomSelectMeta
 import kotlinx.collections.immutable.ImmutableList
 
 data class RoomSelectState(
@@ -31,6 +33,8 @@ data class RoomSelectState(
     val hasRoomListError: Boolean,
     val otherAccounts: ImmutableList<OtherAccount>,
     val isAccountListExpanded: Boolean,
+    // Omnia: network badge and bridged subtitle per room.
+    val omniaMeta: Map<RoomId, OmniaRoomSelectMeta> = emptyMap(),
     val eventSink: (RoomSelectEvent) -> Unit,
 ) {
     val canSelectMoreRooms = selectedRooms.size < maxNumberOfRooms

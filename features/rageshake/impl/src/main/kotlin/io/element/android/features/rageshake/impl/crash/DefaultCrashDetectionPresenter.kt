@@ -55,10 +55,12 @@ class DefaultCrashDetectionPresenter(
             }
         }
 
+        val crashInfo by remember { crashDataStore.crashInfo() }.collectAsState("")
         return CrashDetectionState(
             appName = buildMeta.applicationName,
             crashDetected = crashDetected,
             eventSink = ::handleEvent,
+            crashInfo = crashInfo,
         )
     }
 

@@ -25,8 +25,12 @@ class TimelineItemDaySeparatorFactory(
             mode = DateFormatterMode.Day,
             useRelative = true,
         )
+        // Omnia: the time of the day's first message, or only the time for a gap between messages.
+        val omniaTime = virtualItem.omnia?.let { dateFormatter.format(timestamp = virtualItem.timestamp, mode = DateFormatterMode.TimeOnly) }
         return TimelineItemDaySeparatorModel(
-            formattedDate = formattedDate
+            formattedDate = if (virtualItem.omnia == VirtualTimelineItem.OmniaDivider.TimeGap) omniaTime.orEmpty() else formattedDate,
+            omniaTime = omniaTime.takeIf { virtualItem.omnia == VirtualTimelineItem.OmniaDivider.NewDay },
+            omniaTimeGap = virtualItem.omnia == VirtualTimelineItem.OmniaDivider.TimeGap,
         )
     }
 }

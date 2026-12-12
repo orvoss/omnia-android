@@ -1,0 +1,116 @@
+# Omnia: the stable channel. Builds a signed release APK for each version tag (v*, pushed when the owner decides to
+# release) and publishes it as a GitHub release (not a pre-release), next to the nightly debug-N builds. The release key
+# comes from the repo's secrets (OMNIA_RELEASE_*); a backup is kept off GitHub by the owner.
+name: Omnia Release Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: [ 'v*' ]
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build release APK
+    runs-on: ubuntu-latest
+    env:
+      CI_GRADLE_ARG_PROPERTIES: >-
+        --stacktrace --no-configuration-cache -Pkotlin.compiler.execution.strategy=in-process -Pomnia.abis=arm64-v8a
+        --max-workers=4
+    permissions:
+      # To create releases.
+      contents: write
+    # A running build always finishes and publishes; a newer push only replaces a build still waiting to start.
+    concurrency:
+      group: omnia-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - name: Free Disk Space (Ubuntu)
+        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be
+        with:
+          tool-cache: true
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The whole history and tags, for the release notes' list of changes since the last release.
+          fetch-depth: 0
+      - name: Use JDK 21
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Configure gradle
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Fit Gradle to the runner
+        # ~/.gradle/gradle.properties overrides the project's org.gradle.jvmargs (-Xmx8g).
+        run: |
+          gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$gradle_home"
+          echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8 -XX:+UseG1GC" > "$gradle_home/gradle.properties"
+          free -h
+      - name: Assemble signed release APK
+        env:
+          OMNIA_RELEASE_KEYSTORE_BASE64: ${{ secrets.OMNIA_RELEASE_KEYSTORE_BASE64 }}
+          OMNIA_RELEASE_STORE_PASSWORD: ${{ secrets.OMNIA_RELEASE_STORE_PASSWORD }}
+          OMNIA_RELEASE_KEY_ALIAS: ${{ secrets.OMNIA_RELEASE_KEY_ALIAS }}
+          OMNIA_RELEASE_KEY_PASSWORD: ${{ secrets.OMNIA_RELEASE_KEY_PASSWORD }}
+        run: |
+          export OMNIA_RELEASE_STOREFILE="$RUNNER_TEMP/omnia-release.p12"
+          trap 'rm -f "$OMNIA_RELEASE_STOREFILE"' EXIT
+          echo "$OMNIA_RELEASE_KEYSTORE_BASE64" | base64 -d > "$OMNIA_RELEASE_STOREFILE"
+          # The N of v<version>-omnia.N goes into the version code, so each omnia release updates the one before.
+          release_number=0
+          if [[ "$GITHUB_REF_NAME" =~ -omnia\.([0-9]+)$ ]]; then release_number="${BASH_REMATCH[1]}"; fi
+          ./gradlew :app:compileGplayReleaseKotlin $CI_GRADLE_ARG_PROPERTIES -Pomnia.releaseNumber="$release_number"
+          ./gradlew --stop
+          ./gradlew :app:assembleGplayRelease $CI_GRADLE_ARG_PROPERTIES -Pomnia.releaseNumber="$release_number"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/gplay/release/app-gplay-arm64-v8a-release.apk "out/omnia-$TAG.apk"
+          # Notes: main's own commits (an upstream merge is one line) since the last release, oldest first.
+          prev="$(git describe --tags --abbrev=0 --match 'v*-omnia.*' "$GITHUB_SHA^" 2>/dev/null || true)"
+          if [ -n "$prev" ]; then
+            echo "Changes since $prev:" > notes.md
+            echo >> notes.md
+            git log --first-parent --reverse --format='- %s' "$prev..$GITHUB_SHA" | grep -v '^- Fix CI:' >> notes.md || true
+          else
+            git log -1 --format='%s%n%n%b' > notes.md
+          fi
+          # GitHub's limit for a release's notes is 125,000 characters.
+          if [ "$(wc -c < notes.md)" -gt 120000 ]; then head -c 120000 notes.md | sed '$d' > notes.tmp && mv notes.tmp notes.md && echo '- ...' >> notes.md; fi
+          printf '\nCommit %s. Stable signed release for arm64 phones (package com.orvos.omnia); installs next to the nightly debug builds.\n' "$GITHUB_SHA" >> notes.md
+          gh release create "$TAG" out/*.apk --repo "$GITHUB_REPOSITORY" --verify-tag --title "omnia $TAG" --notes-file notes.md
+
+  notify:
+    # Omnia: posts failed builds to OMNIA_FAILURE_WEBHOOK when configured.
+    name: Report failure
+    needs: [ build ]
+    if: always() && needs.build.result == 'failure'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - env:
+          WEBHOOK: ${{ secrets.OMNIA_FAILURE_WEBHOOK }}
+          FAILED: The build
+          TITLE: ${{ github.event.head_commit.message }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then echo "::notice::OMNIA_FAILURE_WEBHOOK isn't set; nobody was told."; exit 0; fi
+          jq -n --arg failed "$FAILED" --arg title "${TITLE%%$'\n'*}" --arg run_url "$RUN_URL" \
+            --arg workflow "$GITHUB_WORKFLOW" --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF_NAME" \
+            --arg run_id "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '{source: "omnia-ci", $failed, $title, $run_url, $workflow, $sha, $ref, $run_id, $attempt}' \
+            | curl -fsS --retry 3 -X POST -H 'Content-Type: application/json' --data @- "$WEBHOOK" >/dev/null

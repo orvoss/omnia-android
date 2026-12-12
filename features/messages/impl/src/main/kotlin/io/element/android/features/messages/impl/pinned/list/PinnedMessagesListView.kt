@@ -362,7 +362,8 @@ private fun TimelineItemEventContentViewWrapper(
             modifier = modifier,
             onContentClick = onContentClick,
             onLongClick = onLongClick,
-            onContentLayoutChange = onContentLayoutChange
+            onContentLayoutChange = onContentLayoutChange,
+            isMine = event.isMine,
         )
     }
 }

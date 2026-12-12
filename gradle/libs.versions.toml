@@ -37,6 +37,8 @@ serialization_json = "1.13.0"
 
 #other
 coil = "3.6.3"
+# Omnia: animated emoji for reactions.
+lottie = "6.7.1"
 # There is some custom logic in `RootFlowNode` that may break because it reuses some Appyx internal APIs.
 # When upgrading this version, check state restoration still works fine.
 appyx = "1.7.1"
@@ -67,6 +69,12 @@ paparazzi = "2.0.0-alpha05.1"
 element_call = "0.1.2"
 
 [libraries]
+# Omnia: on-phone translation (fallback when DeepL isn't set up or its free quota is used up).
+omnia_mlkit_translate = "com.google.mlkit:translate:17.0.3"
+omnia_mlkit_languageid = "com.google.mlkit:language-id:17.0.6"
+omnia_emoji2 = "androidx.emoji2:emoji2:1.4.0"
+# Omnia: Material You's colour utilities (HCT, schemes, image quantiser), for chat themes (OmniaChatPalette).
+omnia_material = "com.google.android.material:material:1.12.0"
 # Project
 android_gradle_plugin = { module = "com.android.tools.build:gradle", version.ref = "android_gradle_plugin" }
 compose_compiler_plugin = { module = "org.jetbrains.kotlin:compose-compiler-gradle-plugin", version.ref = "kotlin" }
@@ -190,6 +198,8 @@ coil = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
 coil_network_okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coil_compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil_gif = { module = "io.coil-kt.coil3:coil-gif", version.ref = "coil" }
+# Omnia: plays Google's animated emoji for the reaction animations (Google style), see OmniaReactionGoogle.kt.
+lottie_compose = { module = "com.airbnb.android:lottie-compose", version.ref = "lottie" }
 coil_svg = { module = "io.coil-kt.coil3:coil-svg", version.ref = "coil" }
 coil_test = { module = "io.coil-kt.coil3:coil-test", version.ref = "coil" }
 datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }

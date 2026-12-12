@@ -1,0 +1,9 @@
+# In an open chat: cancels the scheduled message ${TEXT}.
+appId: ${APP_ID}
+---
+- tapOn:
+    text: "Cancel scheduled message"
+    rightOf: ".*: ${TEXT}"
+- extendedWaitUntil:
+    notVisible: ".*: ${TEXT}"
+    timeout: 15000

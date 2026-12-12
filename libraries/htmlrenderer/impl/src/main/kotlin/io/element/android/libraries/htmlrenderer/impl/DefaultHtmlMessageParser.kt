@@ -93,7 +93,8 @@ class DefaultHtmlMessageParser(
 
     private fun parseBlock(element: Element): BlockNode? = when (val tag = element.tagName()) {
         TAG_P -> buildParagraph(element.childNodes())
-        TAG_PRE -> CodeBlockNode(code = element.wholeText().trimEnd('\n'))
+        // Omnia: keep the language (`<pre><code class="language-kotlin">`) for the code highlighter.
+        TAG_PRE -> CodeBlockNode(code = element.wholeText().trimEnd('\n'), language = omniaCodeLanguage(element))
         TAG_BLOCKQUOTE -> QuoteNode(children = parseBlocks(element))
         TAG_UL -> buildList(element, ordered = false)
         TAG_OL -> buildList(element, ordered = true)
@@ -269,3 +270,11 @@ private const val TAG_A = "a"
 private const val TAG_MX_REPLY = "mx-reply"
 
 private const val MENTION_ID_PREFIX = "mention_"
+
+// Omnia: the language of a `<pre>`: its own or its `<code>`'s `language-…` class (Matrix's and CommonMark's form).
+internal fun omniaCodeLanguage(pre: Element): String? = (listOf(pre) + pre.children().filter { it.tagName() == "code" })
+    .flatMap { it.classNames() }
+    .firstOrNull { it.startsWith("language-") }
+    ?.removePrefix("language-")
+    ?.lowercase()
+    ?.takeIf { it.isNotBlank() }

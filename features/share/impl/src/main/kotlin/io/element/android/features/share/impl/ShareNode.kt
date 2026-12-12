@@ -75,6 +75,11 @@ class ShareNode(
             }
         }
 
+        // Omnia: pre-select the chat when launched from an Android Direct Share shortcut for this session.
+        val directShareRoomId = inputs.shareIntentData.parseDirectShareTarget()
+            ?.takeIf { it.first == inputs.sessionId }
+            ?.second
+
         return roomSelectEntryPoint.createNode(
             parentNode = this,
             buildContext = buildContext,
@@ -82,6 +87,7 @@ class ShareNode(
                 sessionId = inputs.sessionId,
                 mode = RoomSelectMode.Share,
                 maxNumberOfRooms = RoomSelectEntryPoint.DEFAULT_MAX_NUMBER_OF_ROOMS,
+                initialSelectedRoomId = directShareRoomId,
             ),
             callback = callback,
         )

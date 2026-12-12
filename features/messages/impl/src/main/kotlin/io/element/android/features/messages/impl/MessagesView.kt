@@ -8,6 +8,7 @@
 
 package io.element.android.features.messages.impl
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -39,17 +40,21 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -80,6 +85,51 @@ import io.element.android.features.messages.impl.messagecomposer.MessageComposer
 import io.element.android.features.messages.impl.messagecomposer.MessageComposerView
 import io.element.android.features.messages.impl.messagecomposer.rememberComposerEmojiPickerHeightPx
 import io.element.android.features.messages.impl.messagecomposer.suggestions.SuggestionsPickerView
+import io.element.android.features.messages.impl.omnia.LocalOmniaLinkPreviews
+import io.element.android.features.messages.impl.omnia.LocalOmniaMessageMenu
+import io.element.android.features.messages.impl.omnia.LocalOmniaMessageNetwork
+import io.element.android.features.messages.impl.omnia.LocalOmniaReels
+import io.element.android.features.messages.impl.omnia.LocalOmniaTelegramButtons
+import io.element.android.features.messages.impl.omnia.LocalOmniaTranslations
+import io.element.android.features.messages.impl.omnia.OmniaChatMenu
+import io.element.android.features.messages.impl.omnia.OmniaChatSearchDialog
+import io.element.android.features.messages.impl.omnia.OmniaChatThemeSheet
+import io.element.android.features.messages.impl.omnia.OmniaChatThemed
+import io.element.android.features.messages.impl.omnia.OmniaDeleteMessagesDialog
+import io.element.android.features.messages.impl.omnia.OmniaDiscussButton
+import io.element.android.features.messages.impl.omnia.OmniaGifPickerSheet
+import io.element.android.features.messages.impl.omnia.OmniaLinkPreviewsState
+import io.element.android.features.messages.impl.omnia.OmniaMessageMenuState
+import io.element.android.features.messages.impl.omnia.OmniaMessageSelectionTopBar
+import io.element.android.features.messages.impl.omnia.OmniaPersonNetworkTabs
+import io.element.android.features.messages.impl.omnia.OmniaReelFailedDialog
+import io.element.android.features.messages.impl.omnia.OmniaReportAdDialog
+import io.element.android.features.messages.impl.omnia.OmniaScheduledMessagesBar
+import io.element.android.features.messages.impl.omnia.OmniaSendLaterDialog
+import io.element.android.features.messages.impl.omnia.OmniaSendViaComposerStrip
+import io.element.android.features.messages.impl.omnia.OmniaSendViaGuard
+import io.element.android.features.messages.impl.omnia.OmniaTelegramAnswer
+import io.element.android.features.messages.impl.omnia.OmniaTextLengthWarning
+import io.element.android.features.messages.impl.omnia.OmniaTimelineTranslation
+import io.element.android.features.messages.impl.omnia.OmniaTopMessagesDialog
+import io.element.android.features.messages.impl.omnia.OmniaTranslateBar
+import io.element.android.features.messages.impl.omnia.isOmniaTooLargeFileNotice
+import io.element.android.features.messages.impl.omnia.isOmniaWhatsAppPoll
+import io.element.android.features.messages.impl.omnia.omniaBlurredBy
+import io.element.android.features.messages.impl.omnia.omniaCallLogOf
+import io.element.android.features.messages.impl.omnia.omniaChatContainerColor
+import io.element.android.features.messages.impl.omnia.omniaComposerPlaceholder
+import io.element.android.features.messages.impl.omnia.omniaComposerText
+import io.element.android.features.messages.impl.omnia.omniaReelUrlOf
+import io.element.android.features.messages.impl.omnia.open
+import io.element.android.features.messages.impl.omnia.openMetaChat
+import io.element.android.features.messages.impl.omnia.openOmniaMakeTask
+import io.element.android.features.messages.impl.omnia.openOmniaTelegramLink
+import io.element.android.features.messages.impl.omnia.openReelOutside
+import io.element.android.features.messages.impl.omnia.openTelegramLink
+import io.element.android.features.messages.impl.omnia.openWhatsApp
+import io.element.android.features.messages.impl.omnia.rememberOmniaMessageMenu
+import io.element.android.features.messages.impl.omnia.rememberOmniaSendViaGuard
 import io.element.android.features.messages.impl.pinned.banner.PinnedMessagesBannerState
 import io.element.android.features.messages.impl.pinned.banner.PinnedMessagesBannerView
 import io.element.android.features.messages.impl.pinned.banner.PinnedMessagesBannerViewDefaults
@@ -103,8 +153,10 @@ import io.element.android.features.messages.impl.timeline.components.receipt.bot
 import io.element.android.features.messages.impl.timeline.isSelectionModeActive
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.TimelineItemGroupPosition
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVideoContent
 import io.element.android.features.messages.impl.timeline.model.event.aTimelineItemStateEventContent
 import io.element.android.features.messages.impl.timeline.model.event.aTimelineItemTextContent
+import io.element.android.features.messages.impl.timeline.protection.TimelineProtectionEvent
 import io.element.android.features.messages.impl.timeline.selectedCount
 import io.element.android.features.messages.impl.timeline.sendfailure.SendFailureDialogView
 import io.element.android.features.messages.impl.topbars.MessagesViewTopBar
@@ -113,6 +165,7 @@ import io.element.android.features.messages.impl.topbars.ThreadTopBar
 import io.element.android.features.messages.impl.voicemessages.composer.VoiceMessagePermissionRationaleDialog
 import io.element.android.features.messages.impl.voicemessages.composer.VoiceMessageSendingFailedDialog
 import io.element.android.features.roomcall.api.RoomCallState
+import io.element.android.features.roomcall.api.hasPermissionToJoin
 import io.element.android.libraries.androidutils.ui.hideKeyboard
 import io.element.android.libraries.designsystem.atomic.molecules.ComposerAlertMolecule
 import io.element.android.libraries.designsystem.components.ExpandableBottomSheetLayout
@@ -141,14 +194,21 @@ import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.room.tombstone.SuccessorRoom
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
+import io.element.android.libraries.matrix.api.timeline.item.event.getDisambiguatedDisplayName
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.ui.media.contentvalidation.ContentValidationValue
 import io.element.android.libraries.matrix.ui.media.contentvalidation.LocalEventContentValidationState
+import io.element.android.libraries.matrix.ui.messages.reply.InReplyToDetails
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.omnia.isOmniaTelegramLink
+import io.element.android.libraries.omnia.reelUrlIn
+import io.element.android.libraries.textcomposer.model.MessageComposerMode
 import io.element.android.libraries.textcomposer.model.TextEditorState
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.wysiwyg.link.Link
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableSet
+import kotlinx.coroutines.launch
 import timber.log.Timber
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -174,6 +234,53 @@ fun MessagesView(
     customReactionBottomSheet: @Composable () -> Unit,
 ) {
     val eventContentValidationState = LocalEventContentValidationState.current
+    val omniaMessageMenu = rememberOmniaMessageMenu()
+
+    // Omnia: a shared reel plays in the app's video player once its bridge has fetched it (OmniaReelResolving); a tapped
+    // one opens as soon as its video comes. A bare link (no bridge fetched it) opens in Instagram's or Facebook's app.
+    var omniaReelFailed by remember { mutableStateOf<TimelineItem.Event?>(null) }
+    var omniaWaitingReel by remember { mutableStateOf<EventId?>(null) }
+    // Omnia: the chat theme picker, from the ⋮ menu.
+    var omniaShowChatTheme by remember { mutableStateOf(false) }
+    state.omniaChatTheme?.takeIf { omniaShowChatTheme }?.let { chatTheme ->
+        OmniaChatThemeSheet(chatTheme, onDismiss = { omniaShowChatTheme = false })
+    }
+    LaunchedEffect(omniaWaitingReel, state.timelineState.timelineItems, state.omniaReels?.failed) {
+        val waiting = omniaWaitingReel ?: return@LaunchedEffect
+        val event = state.timelineState.timelineItems.firstNotNullOfOrNull { (it as? TimelineItem.Event)?.takeIf { e -> e.eventId == waiting } }
+        when {
+            event == null -> omniaWaitingReel = null
+            event.content is TimelineItemVideoContent -> {
+                omniaWaitingReel = null
+                onEventContentClick(state.timelineState.isLive, event)
+            }
+            waiting in state.omniaReels?.failed.orEmpty() && state.omniaReels?.isResolving(event) != true -> {
+                omniaWaitingReel = null
+                omniaReelFailed = event
+            }
+        }
+    }
+    val omniaScope = rememberCoroutineScope()
+    val omniaContext = LocalContext.current
+    val omniaOnLinkClick: (String, Boolean) -> Unit = { url, customTab ->
+        val reelUrl = reelUrlIn(url)
+        if (reelUrl != null && !customTab) {
+            openReelOutside(omniaContext, reelUrl)
+        } else if (isOmniaTelegramLink(url)) {
+            // A t.me link opens its chat in omnia when it's bridged, else in Telegram's app, not the browser.
+            omniaScope.launch {
+                openOmniaTelegramLink(
+                    context = omniaContext,
+                    url = url,
+                    resolve = state.omniaResolveTelegramLink,
+                    openInOmnia = { permalink -> onLinkClick(permalink, true) },
+                    otherwise = { onLinkClick(url, customTab) },
+                )
+            }
+        } else {
+            onLinkClick(url, customTab)
+        }
+    }
 
     OnLifecycleEvent { _, event ->
         state.voiceMessageComposerState.eventSink(VoiceMessageComposerEvent.LifecycleEvent(event))
@@ -218,6 +325,33 @@ fun MessagesView(
         val eventId = event.eventId
         if (eventId != null && eventContentValidationState[eventId].getCurrentOverallState() != ContentValidationValue.Valid) return
 
+        // Omnia: a Telegram file the bridge couldn't bring over ("Too large file", "Check Telegram app.") opens in Telegram.
+        if (isOmniaTooLargeFileNotice(event)) {
+            omniaScope.launch { state.omniaTelegramLinkOf(event)?.let { openTelegramLink(omniaContext, it) } }
+            return
+        }
+        // Omnia: a Messenger or Instagram call: calls are made in Meta's app.
+        if (omniaCallLogOf(event) != null) {
+            val network = OmniaNetwork.ofUser(event.senderId)?.takeIf { it == OmniaNetwork.Meta || it == OmniaNetwork.Instagram }
+                ?: state.omniaNetworks.firstOrNull { it == OmniaNetwork.Meta || it == OmniaNetwork.Instagram }
+            omniaScope.launch { openMetaChat(omniaContext, network, state.omniaMessengerLinkOf(event)) }
+            return
+        }
+        // Omnia: a WhatsApp poll can only be voted on in WhatsApp.
+        if (isOmniaWhatsAppPoll(event)) {
+            omniaScope.launch { openWhatsApp(omniaContext, state.omniaWhatsAppLinkOf(event)) }
+            return
+        }
+        // Omnia: a reel waits for its video (asking the bridge again after a failure), not the picture.
+        val omniaReel = omniaReelUrlOf(event)
+        if (omniaReel != null) {
+            if (state.omniaReels?.fetch?.invoke(event) == true) {
+                omniaWaitingReel = event.eventId
+            } else {
+                openReelOutside(omniaContext, omniaReel)
+            }
+            return
+        }
         val hideKeyboard = onEventContentClick(state.timelineState.isLive, event)
         if (hideKeyboard) {
             localView.hideKeyboard()
@@ -226,6 +360,8 @@ fun MessagesView(
 
     fun onMessageLongClick(event: TimelineItem.Event) {
         Timber.v("OnMessageLongClicked= ${event.id}")
+        // Omnia: the menu opens over the chat around a picture of the bubble.
+        omniaMessageMenu.capture(event)
         hidingKeyboard {
             state.actionListState.eventSink(
                 ActionListEvent.ComputeForMessage(
@@ -262,8 +398,14 @@ fun MessagesView(
     // keyboard, e.g. the picker's own search, the picker is laid out above the keyboard the same way any other content is.
     val emojiPickerReplacesKeyboard = isEmojiPickerShown &&
         (state.composerState.textEditorState.hasFocus() || !isImeVisible)
+    // Omnia: wrong-network warning shared across text, attachments, voice messages, polls, location, and GIFs.
+    val omniaSendViaGuard = rememberOmniaSendViaGuard(state.omniaSendVia, state.composerState.mode)
+    // Omnia: the chat's theme (its colours, and its photo behind the messages) around the whole screen.
+    OmniaChatThemed(state.omniaChatTheme) {
     ExpandableBottomSheetLayout(
         modifier = modifier
+            // Omnia: the chat blurs behind the message menu.
+            .omniaBlurredBy(omniaMessageMenu)
             .fillMaxSize()
             .then(
                 if (emojiPickerReplacesKeyboard) {
@@ -285,8 +427,16 @@ fun MessagesView(
         content = {
             Scaffold(
                 contentWindowInsets = scaffoldScrollableContentInsets,
+                // Omnia: see-through when the chat's theme has a photo (drawn by OmniaChatThemed).
+                containerColor = omniaChatContainerColor(state.omniaChatTheme),
+                contentColor = ElementTheme.colors.textPrimary,
                 topBar = {
                     when {
+                        // Omnia: the general selection has copy, forward and delete.
+                        state.omniaMessageSelection != null -> OmniaMessageSelectionTopBar(
+                            state = state.omniaMessageSelection,
+                            onCloseClick = { state.timelineState.eventSink(TimelineEvent.ExitSelectionMode) },
+                        )
                         state.timelineState.isSelectionModeActive -> {
                             val selection = state.timelineState.selectionState as SelectionState.Active
                             SelectionModeTopBar(
@@ -310,25 +460,57 @@ fun MessagesView(
                             )
                         }
                         else -> {
-                            MessagesViewTopBar(
-                                roomName = state.roomName,
-                                roomAvatar = state.roomAvatar,
-                                isTombstoned = state.isTombstoned,
-                                heroes = state.heroes,
-                                dmUserIdentityState = state.dmUserVerificationState,
-                                sharedHistoryIcon = state.topBarSharedHistoryIcon,
-                                dmUserStatus = state.dmUserStatus,
-                                onBackClick = { hidingKeyboard { onBackClick() } },
-                                onRoomDetailsClick = { hidingKeyboard { onRoomDetailsClick() } },
-                                menuActions = {
-                                    MessagesMenuActions(
-                                        displayThreads = state.timelineState.timelineMode !is Timeline.Mode.Thread && state.threads.hasThreads,
-                                        roomCallState = state.roomCallState,
-                                        onJoinCallClick = onJoinCallClick,
-                                        onThreadsListClick = onThreadsListClick
-                                    )
-                                }
-                            )
+                            Column {
+                                MessagesViewTopBar(
+                                    roomName = state.roomName,
+                                    roomAvatar = state.roomAvatar,
+                                    isTombstoned = state.isTombstoned,
+                                    heroes = state.heroes,
+                                    dmUserIdentityState = state.dmUserVerificationState,
+                                    sharedHistoryIcon = state.topBarSharedHistoryIcon,
+                                    dmUserStatus = state.dmUserStatus,
+                                    omniaNetworks = state.omniaNetworks,
+                                    omniaLinkedChannel = state.omniaLinkedChat?.takeUnless { it.chat.isGroup }?.chat?.title,
+                                    onOmniaLinkedChannelClick = {
+                                        state.omniaLinkedChat?.open(omniaContext) { roomId ->
+                                            state.timelineState.eventSink(TimelineEvent.NavigateToPredecessorOrSuccessorRoom(roomId = roomId))
+                                        }
+                                    },
+                                    onBackClick = { hidingKeyboard { onBackClick() } },
+                                    onRoomDetailsClick = { hidingKeyboard { onRoomDetailsClick() } },
+                                    menuActions = {
+                                        MessagesMenuActions(
+                                            displayThreads = state.timelineState.timelineMode !is Timeline.Mode.Thread && state.threads.hasThreads,
+                                            roomCallState = state.roomCallState,
+                                            onJoinCallClick = onJoinCallClick,
+                                            onThreadsListClick = onThreadsListClick
+                                        )
+                                        // Omnia: "Translate chat", Top messages and other options.
+                                        OmniaChatMenu(
+                                            topMessages = state.omniaTopMessages,
+                                            chatSearch = state.omniaChatSearch,
+                                            onChatTheme = state.omniaChatTheme?.let { { omniaShowChatTheme = true } },
+                                            translation = state.omniaTranslation,
+                                            nsfwMode = state.timelineProtectionState.omniaNsfwMode,
+                                            onToggleNsfwMode = { state.timelineProtectionState.eventSink(TimelineProtectionEvent.OmniaToggleNsfwMode) },
+                                            sendVia = state.omniaSendVia,
+                                            linkedChat = state.omniaLinkedChat,
+                                            onOpenLinkedChat = {
+                                                state.omniaLinkedChat?.open(omniaContext) { roomId ->
+                                                    state.timelineState.eventSink(TimelineEvent.NavigateToPredecessorOrSuccessorRoom(roomId = roomId))
+                                                }
+                                            },
+                                        )
+                                    }
+                                )
+                                // Omnia: switch directly between this person's other networks/chats.
+                                OmniaPersonNetworkTabs(
+                                    tabs = state.omniaPersonNetworkTabs,
+                                    onSelectRoom = { roomId ->
+                                        state.timelineState.eventSink(TimelineEvent.NavigateToPredecessorOrSuccessorRoom(roomId = roomId))
+                                    },
+                                )
+                            }
                         }
                     }
                 },
@@ -352,6 +534,7 @@ fun MessagesView(
                                 }
                             },
                             onMessageLongClick = ::onMessageLongClick,
+                            omniaMessageMenu = omniaMessageMenu,
                             onUserDataClick = {
                                 hidingKeyboard {
                                     state.eventSink(MessagesEvent.OnUserClicked(it))
@@ -359,7 +542,7 @@ fun MessagesView(
                             },
                             onLinkClick = { link, customTab ->
                                 if (customTab) {
-                                    onLinkClick(link.url, true)
+                                    omniaOnLinkClick(link.url, true)
                                     // Do not check those links, they are internal link only
                                 } else {
                                     state.linkState.eventSink(LinkEvent.OnLinkClick(link))
@@ -371,8 +554,9 @@ fun MessagesView(
                             onReadReceiptClick = { event ->
                                 state.readReceiptBottomSheetState.eventSink(ReadReceiptBottomSheetEvent.EventSelected(event))
                             },
-                            onSendLocationClick = onSendLocationClick,
-                            onCreatePollClick = onCreatePollClick,
+                            onSendLocationClick = { omniaSendViaGuard.check(onSendLocationClick) },
+                            onCreatePollClick = { omniaSendViaGuard.check(onCreatePollClick) },
+                            omniaSendViaGuard = omniaSendViaGuard,
                             onSwipeToReply = { targetEvent ->
                                 state.eventSink(MessagesEvent.HandleAction(TimelineItemAction.Reply, targetEvent))
                             },
@@ -409,9 +593,10 @@ fun MessagesView(
         bottomSheetContent = {
             MessagesViewComposerBottomSheetContents(
                 state = state,
+                omniaSendViaGuard = omniaSendViaGuard,
                 composerEmojiPicker = composerEmojiPicker,
                 emojiPickerHeight = emojiPickerHeight,
-                onLinkClick = { url, customTab -> onLinkClick(url, customTab) },
+                onLinkClick = { url, customTab -> omniaOnLinkClick(url, customTab) },
                 onRoomSuccessorClick = { roomId ->
                     state.timelineState.eventSink(TimelineEvent.NavigateToPredecessorOrSuccessorRoom(roomId = roomId))
                 },
@@ -453,6 +638,7 @@ fun MessagesView(
         },
         maxBottomSheetContentHeight = maxComposerHeightPx.toDp(),
     )
+    }
 
     var endPollConfirmingEvent: TimelineItem.Event? by remember { mutableStateOf(null) }
 
@@ -469,11 +655,30 @@ fun MessagesView(
         )
     }
 
+    // Omnia: "Report as ad" asks which of the ad's links to hide too.
+    var omniaReportingAd: TimelineItem.Event? by remember { mutableStateOf(null) }
+    omniaReportingAd?.let { event ->
+        OmniaReportAdDialog(
+            event = event,
+            onReport = { links ->
+                state.omniaReportAd(event, links)
+                omniaReportingAd = null
+            },
+            onDismiss = { omniaReportingAd = null },
+        )
+    }
+
     ActionListView(
         state = state.actionListState,
         onSelectAction = { action: TimelineItemAction, event: TimelineItem.Event ->
             if (action == TimelineItemAction.EndPoll) {
                 endPollConfirmingEvent = event
+            } else if (action == TimelineItemAction.OmniaReportAd) {
+                omniaReportingAd = event
+            } else if (action == TimelineItemAction.OmniaOpenInTelegram) {
+                omniaScope.launch { state.omniaTelegramLinkOf(event)?.let { openTelegramLink(omniaContext, it) } }
+            } else if (action == TimelineItemAction.OmniaMakeTask) {
+                openOmniaMakeTask(omniaContext, event, state.omniaMessageLinkOf(event))
             } else {
                 onActionSelected(action, event)
             }
@@ -485,6 +690,7 @@ fun MessagesView(
         onVerifiedUserSendFailureClick = { event ->
             state.timelineState.eventSink(TimelineEvent.ComputeVerifiedUserSendFailure(event))
         },
+        omniaMessageMenu = omniaMessageMenu,
     )
 
     customReactionBottomSheet()
@@ -497,10 +703,18 @@ fun MessagesView(
     ReinviteDialog(state = state)
     LinkView(
         onLinkValid = { link ->
-            onLinkClick(link.url, false)
+            omniaOnLinkClick(link.url, false)
         },
         state = state.linkState,
     )
+    // Omnia: the reel player.
+    omniaReelFailed?.let { event ->
+        OmniaReelFailedDialog(
+            reelUrl = omniaReelUrlOf(event).orEmpty(),
+            onRetry = { if (state.omniaReels?.fetch?.invoke(event) == true) omniaWaitingReel = event.eventId },
+            onDismiss = { omniaReelFailed = null },
+        )
+    }
 
     SendFailureDialogView(
         sendFailureDialogState = state.timelineState.sendFailureDialogState,
@@ -526,6 +740,9 @@ fun MessagesView(
             state.timelineState.eventSink(TimelineEvent.HideSendFailureDialog)
         },
     )
+
+    // Omnia: confirms deleting the selected messages.
+    state.omniaMessageSelection?.let { OmniaDeleteMessagesDialog(it) }
 
     if (state.redactEventAction is MessagesState.ConfirmingRedaction) {
         TextFieldDialog(
@@ -556,11 +773,14 @@ internal fun RowScope.MessagesMenuActions(
         )
         Spacer(Modifier.width(8.dp))
     }
-    CallMenuItem(
-        roomCallState = roomCallState,
-        onJoinCallClick = onJoinCallClick,
-    )
-    Spacer(Modifier.width(8.dp))
+    // Omnia: no greyed-out call buttons where calls can't be made (bridged chats: the bridge bot runs the room).
+    if (roomCallState.hasPermissionToJoin()) {
+        CallMenuItem(
+            roomCallState = roomCallState,
+            onJoinCallClick = onJoinCallClick,
+        )
+        Spacer(Modifier.width(8.dp))
+    }
 }
 
 @Composable
@@ -588,6 +808,7 @@ private fun MessagesViewContent(
     onMoreReactionsClick: (TimelineItem.Event) -> Unit,
     onReadReceiptClick: (TimelineItem.Event) -> Unit,
     onMessageLongClick: (TimelineItem.Event) -> Unit,
+    omniaMessageMenu: OmniaMessageMenuState?,
     onGalleryItemClick: ((TimelineItem.Event, Int) -> Unit),
     onSendLocationClick: () -> Unit,
     onCreatePollClick: () -> Unit,
@@ -595,6 +816,7 @@ private fun MessagesViewContent(
     onJoinCallClick: (isAudioCall: Boolean) -> Unit,
     forceJumpToBottomVisibility: Boolean,
     onSwipeToReply: (TimelineItem.Event) -> Unit,
+    omniaSendViaGuard: OmniaSendViaGuard,
     modifier: Modifier = Modifier,
     knockRequestsBannerView: @Composable () -> Unit,
 ) {
@@ -604,12 +826,88 @@ private fun MessagesViewContent(
             .navigationBarsPadding()
             .imePadding(),
     ) {
+        // Omnia: send later & KLIPY GIF picker.
+        var showOmniaSendLater by remember { mutableStateOf(false) }
+        var showOmniaGifPicker by remember { mutableStateOf(false) }
+        val canSendGif = state.omniaGifPicker != null && state.omniaChatFeatures?.fileProblem("m.image", "image/gif", null) == null
         AttachmentsBottomSheet(
-            state = state.composerState,
+            // Omnia: no location or poll when the chat's network can't take them; check wrong-network warning on picks.
+            state = omniaSendViaGuard.wrapComposer(state.composerState).let { composer ->
+                if (state.omniaChatFeatures?.canShareLocation == false) composer.copy(canShareLocation = false) else composer
+            },
             onSendLocationClick = onSendLocationClick,
             onCreatePollClick = onCreatePollClick,
             enableTextFormatting = state.enableTextFormatting,
+            onSendLaterClick = state.omniaSendLater?.let { { showOmniaSendLater = true } },
+            onPickGifClick = if (canSendGif) {
+                { showOmniaGifPicker = true }
+            } else {
+                null
+            },
+            showPoll = state.omniaChatFeatures?.canPoll != false,
         )
+        state.omniaGifPicker?.takeIf { showOmniaGifPicker }?.let { gifPicker ->
+            val composer = state.composerState
+            val reply = composer.mode as? MessageComposerMode.Reply
+            OmniaGifPickerSheet(
+                state = gifPicker,
+                onPick = { gif, cacheDir ->
+                    omniaSendViaGuard.check {
+                        gifPicker.sendGif(gif, cacheDir, reply?.eventId)
+                        showOmniaGifPicker = false
+                        if (reply != null) composer.eventSink(MessageComposerEvent.CloseSpecialMode)
+                    }
+                },
+                onDismiss = { showOmniaGifPicker = false },
+            )
+        }
+        state.omniaSendLater?.takeIf { showOmniaSendLater }?.let { sendLater ->
+            // Starts from what's in the composer, as a reply if it's replying; the composer is cleared once scheduled.
+            val composer = state.composerState
+            val reply = composer.mode as? MessageComposerMode.Reply
+            val composerText = remember { composer.textEditorState.omniaComposerText() }
+            val omniaScope = rememberCoroutineScope()
+            OmniaSendLaterDialog(
+                onSchedule = { body, at ->
+                    sendLater.schedule(body, at, reply?.eventId)
+                    showOmniaSendLater = false
+                    if (reply != null) composer.eventSink(MessageComposerEvent.CloseSpecialMode)
+                    if (composerText.isNotBlank()) omniaScope.launch { composer.textEditorState.reset() }
+                },
+                onDismiss = { showOmniaSendLater = false },
+                initialBody = composerText,
+                replyingTo = (reply?.replyToDetails as? InReplyToDetails.Ready)?.let { details ->
+                    listOfNotNull(details.senderProfile.getDisambiguatedDisplayName(details.senderId), details.textContent).joinToString(": ")
+                },
+            )
+        }
+        // Omnia: a Telegram bot's answer to a pressed button.
+        state.omniaTelegramButtons?.let { buttons ->
+            OmniaTelegramAnswer(
+                buttons.copy(
+                    onOpenLink = { url ->
+                        // A t.me link may open another chat, so the comments close first.
+                        if (isOmniaTelegramLink(url)) buttons.onCloseComments()
+                        onLinkClick(Link(url = url, text = url), false)
+                    },
+                )
+            )
+        }
+        // Omnia: top messages; tapping one shows it in the chat.
+        state.omniaTopMessages?.let { topMessages ->
+            OmniaTopMessagesDialog(
+                state = topMessages,
+                onMessageClick = { eventId -> state.timelineState.eventSink(TimelineEvent.FocusOnEvent(eventId)) },
+            )
+        }
+
+        // Omnia: search inside the chat; tapping a result shows the message in the chat (a merged chat finds its room).
+        state.omniaChatSearch?.let { chatSearch ->
+            OmniaChatSearchDialog(
+                state = chatSearch,
+                onResultClick = { eventId -> state.timelineState.eventSink(TimelineEvent.FocusOnEvent(eventId)) },
+            )
+        }
 
         if (state.voiceMessageComposerState.showPermissionRationaleDialog) {
             VoiceMessagePermissionRationaleDialog(
@@ -637,29 +935,78 @@ private fun MessagesViewContent(
             // date badge offset so the badge sits below whichever banners are currently showing.
             var topBannersHeightDp by remember { mutableStateOf(0.dp) }
 
-            TimelineView(
-                state = state.timelineState,
-                timelineProtectionState = state.timelineProtectionState,
-                onUserDataClick = onUserDataClick,
-                onLinkClick = { link -> onLinkClick(link, false) },
-                onContentClick = onContentClick,
-                onGalleryItemClick = onGalleryItemClick,
-                onMessageLongClick = onMessageLongClick,
-                onSwipeToReply = onSwipeToReply,
-                onReactionClick = onReactionClick,
-                onReactionLongClick = onReactionLongClick,
-                onMoreReactionsClick = onMoreReactionsClick,
-                onReadReceiptClick = onReadReceiptClick,
-                onJoinCallClick = onJoinCallClick,
-                forceJumpToBottomVisibility = forceJumpToBottomVisibility,
-                nestedScrollConnection = scrollBehavior.nestedScrollConnection,
-                floatingDateTopOffset = topBannersHeightDp,
-            )
+            // Omnia: in a merged chat, each message shows its network; a translated chat shows translations.
+            val omniaTimelineContext = LocalContext.current
+            // Omnia: link preview cards open their link as the text's links do.
+            val omniaCurrentLinkClick by rememberUpdatedState(onLinkClick)
+            val omniaLinkPreviews = remember(state.omniaLinkPreviews) {
+                state.omniaLinkPreviews?.let {
+                    OmniaLinkPreviewsState(it) { url -> omniaCurrentLinkClick(Link(url = url, text = url), false) }
+                }
+            }
+            CompositionLocalProvider(
+                LocalOmniaMessageNetwork provides state.omniaSendVia?.takeIf { it.showNetworks }?.networkOf,
+                LocalOmniaTelegramButtons provides state.omniaTelegramButtons?.copy(
+                    onOpenLink = { url -> onLinkClick(Link(url = url, text = url), false) },
+                    onOpenChannelPost = { post ->
+                        val roomId = post.roomId
+                        val eventId = post.eventId
+                        val link = post.link
+                        when {
+                            // A permalink, so the channel opens at the post.
+                            roomId != null && eventId != null -> {
+                                val permalink = "https://matrix.to/#/${Uri.encode(roomId.value)}/${Uri.encode(eventId.value)}"
+                                onLinkClick(Link(url = permalink, text = permalink), false)
+                            }
+                            link != null -> openTelegramLink(omniaTimelineContext, link)
+                        }
+                    },
+                ),
+                LocalOmniaReels provides state.omniaReels,
+                LocalOmniaLinkPreviews provides omniaLinkPreviews,
+                LocalOmniaMessageMenu provides omniaMessageMenu,
+                LocalOmniaTranslations provides state.omniaTranslation?.let { OmniaTimelineTranslation(it.translations, it.pending, it.onShown) }
+                    ?.takeIf { it.translations.isNotEmpty() || it.pending.isNotEmpty() },
+            ) {
+                TimelineView(
+                    state = state.timelineState,
+                    timelineProtectionState = state.timelineProtectionState,
+                    onUserDataClick = onUserDataClick,
+                    onLinkClick = { link -> onLinkClick(link, false) },
+                    onContentClick = onContentClick,
+                    onGalleryItemClick = onGalleryItemClick,
+                    onMessageLongClick = onMessageLongClick,
+                    onSwipeToReply = onSwipeToReply,
+                    onReactionClick = onReactionClick,
+                    onReactionLongClick = onReactionLongClick,
+                    onMoreReactionsClick = onMoreReactionsClick,
+                    onReadReceiptClick = onReadReceiptClick,
+                    onJoinCallClick = onJoinCallClick,
+                    forceJumpToBottomVisibility = forceJumpToBottomVisibility,
+                    nestedScrollConnection = scrollBehavior.nestedScrollConnection,
+                    floatingDateTopOffset = topBannersHeightDp,
+                    // Omnia: a Telegram channel's floating button opens its discussion group, like Telegram's.
+                    omniaFloatingButton = state.omniaLinkedChat?.takeIf { it.chat.isGroup }?.let { linked ->
+                        {
+                            OmniaDiscussButton(
+                                state = linked,
+                                onClick = {
+                                    linked.open(omniaTimelineContext) { roomId ->
+                                        state.timelineState.eventSink(TimelineEvent.NavigateToPredecessorOrSuccessorRoom(roomId = roomId))
+                                    }
+                                },
+                            )
+                        }
+                    },
+                )
+            }
 
             if (state.timelineState.timelineMode !is Timeline.Mode.Thread) {
                 Column(
                     modifier = Modifier.onSizeChanged { topBannersHeightDp = with(density) { it.height.toDp() } },
                 ) {
+                    // Omnia: Telegram-style translation of the chat.
+                    state.omniaTranslation?.let { OmniaTranslateBar(state = it) }
                     AnimatedVisibility(
                         visible = state.showPinnedMessagesBanner && scrollBehavior.isVisible,
                         enter = expandVertically(),
@@ -696,6 +1043,7 @@ private fun MessagesViewContent(
 @Composable
 private fun MessagesViewComposerBottomSheetContents(
     state: MessagesState,
+    omniaSendViaGuard: OmniaSendViaGuard,
     onRoomSuccessorClick: (RoomId) -> Unit,
     onLinkClick: (String, Boolean) -> Unit,
     emojiPickerHeight: Dp,
@@ -732,18 +1080,26 @@ private fun MessagesViewComposerBottomSheetContents(
                 if (verificationViolation != null) {
                     DisabledComposerView(modifier = Modifier.fillMaxWidth())
                 } else {
+                    // Omnia
+                    state.omniaSendLater?.let { OmniaScheduledMessagesBar(state = it) }
+                    state.omniaSendVia?.let { OmniaSendViaComposerStrip(state = it) }
+                    OmniaTextLengthWarning(state.composerState.textEditorState, state.omniaChatFeatures?.maxTextLength)
                     MessageComposerView(
-                        state = state.composerState,
-                        voiceMessageState = state.voiceMessageComposerState,
+                        // Omnia: sending on another network than the other person's asks first (text & voice).
+                        state = omniaSendViaGuard.wrapComposer(state.composerState),
+                        voiceMessageState = omniaSendViaGuard.wrapVoiceComposer(state.voiceMessageComposerState),
                         // The weight keeps the emoji picker below at its height while the composer fills the remaining space.
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
+                        omniaPlaceholder = omniaComposerPlaceholder(state.omniaChatFeatures),
                     )
                     composerEmojiPicker(emojiPickerHeight)
                 }
             }
         }
+        // Omnia: a Telegram channel has a floating Discuss button over the chat instead (see TimelineView).
+        state.omniaLinkedChat?.chat?.isGroup == true -> Unit
         else -> {
             CantSendMessageBanner(Modifier.padding(contentPadding))
         }

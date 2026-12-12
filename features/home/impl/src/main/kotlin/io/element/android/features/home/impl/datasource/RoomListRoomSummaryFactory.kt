@@ -22,9 +22,14 @@ import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.room.RoomInfo
 import io.element.android.libraries.matrix.api.roomlist.LatestEventValue
 import io.element.android.libraries.matrix.api.roomlist.RoomSummary
+import io.element.android.libraries.matrix.api.timeline.item.event.getDisplayName
 import io.element.android.libraries.matrix.ui.model.dmUserStatus
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 import io.element.android.libraries.matrix.ui.model.toInviteSender
+import io.element.android.libraries.omnia.OmniaDisplayNames
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.omnia.countsForChatOrder
+import io.element.android.libraries.omnia.isBridgeNoise
 import kotlinx.collections.immutable.toImmutableList
 
 @Inject
@@ -48,7 +53,11 @@ class RoomListRoomSummaryFactory(
                 mode = DateFormatterMode.TimeOrDate,
                 useRelative = true,
             ),
-            latestEvent = computeLatestEvent(roomSummary.latestEvent, roomInfo.hasOnlyTwoMembers()),
+            latestEvent = computeLatestEvent(
+                roomSummary.latestEvent,
+                // Omnia: a chat named after the latest message's sender is that person's chat; no "Name:" before the message.
+                roomInfo.hasOnlyTwoMembers() || isNamedAfterSender(roomInfo.name, roomSummary.latestEvent),
+            ),
             avatarData = avatarData,
             userDefinedNotificationMode = roomInfo.userDefinedNotificationMode,
             hasRoomCall = roomInfo.hasRoomCall,
@@ -81,11 +90,33 @@ class RoomListRoomSummaryFactory(
             isTombstoned = roomInfo.successorRoom != null,
             isSpace = roomInfo.isSpace,
             dmUserStatus = roomInfo.dmUserStatus(),
+            // Omnia
+            network = OmniaNetwork.ofRoom(roomInfo.creators, roomInfo.heroes.map { it.userId }),
+            latestEventTimestamp = roomSummary.latestEventTimestamp,
+            omniaLatestIsMessage = when (val latest = roomSummary.latestEvent) {
+                is LatestEventValue.Remote -> countsForChatOrder(
+                    senderId = latest.senderId,
+                    content = latest.content,
+                    isBridgeBotChat = roomInfo.heroes.isNotEmpty() && roomInfo.heroes.all { OmniaNetwork.isBridgeBot(it.userId) },
+                )
+                is LatestEventValue.Local, is LatestEventValue.RoomInvite -> true
+                LatestEventValue.None -> false
+            },
+            isLowPriority = roomInfo.isLowPriority,
+            omniaIsPerson = roomInfo.hasOnlyTwoMembers() && !roomInfo.isSpace &&
+                !(roomInfo.heroes.isNotEmpty() && roomInfo.heroes.all { OmniaNetwork.isBridgeBot(it.userId) }),
         )
     }
 
     private fun RoomInfo.hasOnlyTwoMembers(): Boolean {
-        return isDm || activeMembersCount <= 2
+        // Omnia: a bridged DM also holds the bridge bot, so it's 3 members; don't prefix its previews with the sender's name.
+        return isDm || activeMembersCount <= 2 ||
+            (activeMembersCount <= 3 && heroes.any { OmniaNetwork.isBridgeBot(it.userId) })
+    }
+
+    private fun isNamedAfterSender(name: String?, latestEvent: LatestEventValue): Boolean {
+        val sender = (latestEvent as? LatestEventValue.Remote)?.takeIf { !it.isOwn }?.senderProfile?.getDisplayName()
+        return name != null && sender != null && OmniaDisplayNames.clean(sender).equals(OmniaDisplayNames.clean(name), ignoreCase = true)
     }
 
     private fun computeLatestEvent(latestEvent: LatestEventValue, dm: Boolean): LatestEvent {
@@ -103,6 +134,8 @@ class RoomListRoomSummaryFactory(
                     LatestEvent.Error
                 }
             }
+            // Omnia: bridge housekeeping isn't a message worth previewing.
+            is LatestEventValue.Remote if isBridgeNoise(latestEvent.senderId, latestEvent.content) -> LatestEvent.None
             is LatestEventValue.Remote -> {
                 val content = roomLatestEventFormatter.format(latestEvent, dm).orEmpty()
                 LatestEvent.Synced(

@@ -9,7 +9,11 @@
 package io.element.android.features.messages.impl.timeline.model.virtual
 
 data class TimelineItemDaySeparatorModel(
-    val formattedDate: String
+    val formattedDate: String,
+    // Omnia: the time shown after the date ("Yesterday · 9:15 pm").
+    val omniaTime: String? = null,
+    // Omnia: a divider for a gap between messages: formattedDate is only the time, and the floating date badge skips it.
+    val omniaTimeGap: Boolean = false,
 ) : TimelineItemVirtualModel {
     override val type: String = "TimelineItemDaySeparatorModel"
 }

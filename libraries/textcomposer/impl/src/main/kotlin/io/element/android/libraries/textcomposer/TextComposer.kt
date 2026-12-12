@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.requiredHeightIn
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -134,6 +133,8 @@ fun TextComposer(
     showTextFormatting: Boolean = false,
     isInThreadTimeline: Boolean = false,
     onAddEmoji: (() -> Unit)? = null,
+    // Omnia: the hint for a new message, e.g. "RCS message" in a Google Messages chat.
+    omniaPlaceholder: String? = null,
 ) {
     val markdown = when (state) {
         is TextEditorState.Markdown -> state.state.text.value()
@@ -161,7 +162,7 @@ fun TextComposer(
     } else if (composerMode is MessageComposerMode.Attachment || composerMode is MessageComposerMode.EditCaption) {
         stringResource(id = R.string.rich_text_editor_composer_caption_placeholder)
     } else {
-        stringResource(id = R.string.rich_text_editor_composer_placeholder)
+        omniaPlaceholder ?: stringResource(id = R.string.rich_text_editor_composer_placeholder)
     }
     val canSendTextMessage = markdown.isNotBlank() || composerMode is MessageComposerMode.Attachment
 
@@ -472,7 +473,9 @@ private fun StandardLayout(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
-        if (isRoomEncrypted == false) {
+        // Omnia: no "Not encrypted" notice above the composer (most of omnia's chats are unencrypted on purpose, and it
+        // left a gap under the last message); chat info still shows the room's "Not encrypted" badge.
+        if (isRoomEncrypted == false && !OMNIA_HIDES_NOT_ENCRYPTED) {
             Spacer(Modifier.height(16.dp))
             NotEncryptedBadge()
             Spacer(Modifier.height(4.dp))
@@ -509,15 +512,12 @@ private fun StandardLayout(
                         },
                     ) {
                         if (voiceMessageState is VoiceMessageState.Idle) {
+                            // Omnia: Beeper's plain "+" (Element's is a filled black circle).
                             Icon(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .size(30.dp)
-                                    .background(ElementTheme.colors.iconPrimary)
-                                    .padding(3.dp),
+                                modifier = Modifier.size(28.dp),
                                 imageVector = CompoundIcons.Plus(),
                                 contentDescription = stringResource(R.string.rich_text_editor_a11y_add_attachment),
-                                tint = ElementTheme.colors.iconOnSolidPrimary
+                                tint = ElementTheme.colors.iconSecondary,
                             )
                         } else {
                             when (voiceMessageState) {
@@ -567,6 +567,9 @@ private fun StandardLayout(
     }
 }
 
+// Omnia: see StandardLayout.
+private const val OMNIA_HIDES_NOT_ENCRYPTED = true
+
 @Composable
 private fun NotEncryptedBadge() {
     Row(
@@ -602,7 +605,7 @@ private fun TextFormattingLayout(
         modifier = modifier.padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (isRoomEncrypted == false) {
+        if (isRoomEncrypted == false && !OMNIA_HIDES_NOT_ENCRYPTED) {
             NotEncryptedBadge()
             Spacer(Modifier.height(8.dp))
         }
@@ -646,6 +649,9 @@ private fun TextFormattingLayout(
     }
 }
 
+/** Omnia: whether the text field has Element's thin border (Beeper's has none). */
+private const val OMNIA_COMPOSER_BORDER = false
+
 @Composable
 private fun TextInputBox(
     composerMode: MessageComposerMode,
@@ -662,7 +668,8 @@ private fun TextInputBox(
     Column(
         modifier = Modifier
             .clip(roundedCorners)
-            .border(0.5.dp, borderColor, roundedCorners)
+            // Omnia: Beeper's field is a plain grey pill, without Element's border.
+            .then(if (OMNIA_COMPOSER_BORDER) Modifier.border(0.5.dp, borderColor, roundedCorners) else Modifier)
             .background(color = bgColor)
             .requiredHeightIn(min = 42.dp)
             .fillMaxSize()

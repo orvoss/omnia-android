@@ -8,8 +8,10 @@
 
 package io.element.android.features.rageshake.impl.crash.ui
 
+import app.cash.turbine.ReceiveTurbine
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.rageshake.api.crash.CrashDetectionEvent
+import io.element.android.features.rageshake.api.crash.CrashDetectionState
 import io.element.android.features.rageshake.impl.crash.A_CRASH_DATA
 import io.element.android.features.rageshake.impl.crash.DefaultCrashDetectionPresenter
 import io.element.android.features.rageshake.impl.crash.FakeCrashDataStore
@@ -106,14 +108,20 @@ class CrashDetectionPresenterTest {
             // No new state
             isFeatureAvailableFlow.value = true
             crashDataStore.setCrashData("Some crash data")
-            assertThat(awaitItem().crashDetected).isTrue()
+            awaitCrashDetected(true)
             crashDataStore.resetAppHasCrashed()
-            assertThat(awaitItem().crashDetected).isFalse()
+            awaitCrashDetected(false)
             crashDataStore.setCrashData("Some crash data")
-            assertThat(awaitItem().crashDetected).isTrue()
+            awaitCrashDetected(true)
             isFeatureAvailableFlow.value = false
-            assertThat(awaitItem().crashDetected).isFalse()
+            awaitCrashDetected(false)
         }
+    }
+
+    // Omnia: the state also carries the crash's text (crashInfo), which changes with the crash data, so states are skipped
+    // until crashDetected changes.
+    private suspend fun ReceiveTurbine<CrashDetectionState>.awaitCrashDetected(expected: Boolean) {
+        while (awaitItem().crashDetected != expected) Unit
     }
 
     private fun createPresenter(

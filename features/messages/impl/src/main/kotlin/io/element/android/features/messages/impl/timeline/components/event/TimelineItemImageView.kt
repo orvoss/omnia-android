@@ -11,7 +11,7 @@ package io.element.android.features.messages.impl.timeline.components.event
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ripple
@@ -30,6 +30,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import io.element.android.features.messages.impl.omnia.OmniaReelOverlay
+import io.element.android.features.messages.impl.omnia.omniaLoadedAspectRatio
 import io.element.android.features.messages.impl.timeline.aTimelineItemEvent
 import io.element.android.features.messages.impl.timeline.components.ATimelineItemEventRow
 import io.element.android.features.messages.impl.timeline.model.TimelineItemGroupPosition
@@ -49,6 +51,7 @@ import io.element.android.libraries.matrix.ui.media.contentvalidation.LocalEvent
 import io.element.android.libraries.matrix.ui.media.contentvalidation.NoopContentValidationState
 import io.element.android.libraries.matrix.ui.media.contentvalidation.NoopEventContentValidationCache
 import io.element.android.libraries.matrix.ui.media.contentvalidation.collectOverallState
+import io.element.android.libraries.omnia.reelUrlIn
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.libraries.ui.utils.a11y.isTalkbackActive
 
@@ -61,6 +64,8 @@ fun TimelineItemImageView(
     onShowContentClick: () -> Unit,
     contentValidationState: ContentValidationState,
     modifier: Modifier = Modifier,
+    // Omnia: the bridge is fetching this reel's video.
+    omniaReelLoading: Boolean = false,
 ) {
     val a11yLabel = stringResource(CommonStrings.common_image)
     val description = content.caption?.let { "$a11yLabel: $it" } ?: a11yLabel
@@ -74,11 +79,13 @@ fun TimelineItemImageView(
 
         val eventContentValidation by contentValidationState.collectOverallState()
         val isContentBeingValidated = !eventContentValidation.isValidated()
+        // Omnia: the picture's own shape when the event's is wrong, so it fills the bubble.
+        var omniaLoadedRatio by remember { mutableStateOf<Float?>(null) }
         TimelineItemAspectRatioBox(
             modifier = containerModifier
                 .blurHashBackground(content.blurhash, alpha = 0.9f)
                 .align(Alignment.CenterHorizontally),
-            aspectRatio = coerceRatioWhenHidingContent(content.aspectRatio, hideMediaContent),
+            aspectRatio = coerceRatioWhenHidingContent(omniaLoadedRatio ?: content.aspectRatio, hideMediaContent),
         ) {
             if (isContentBeingValidated) {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
@@ -90,7 +97,7 @@ fun TimelineItemImageView(
                     var isLoaded by remember { mutableStateOf(false) }
                     AsyncImage(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .fillMaxSize() // Omnia: fills the box (was fillMaxWidth: bands of bubble colour)
                             .then(if (isLoaded) Modifier.background(Color.White) else Modifier)
                             .then(
                                 if (!isTalkbackActive() && onContentClick != null) {
@@ -111,6 +118,7 @@ fun TimelineItemImageView(
                         alignment = Alignment.Center,
                         contentDescription = description,
                         onState = { state ->
+                            omniaLoadedAspectRatio(state, content.aspectRatio)?.let { omniaLoadedRatio = it }
                             val url = content.thumbnailMediaRequestData.source?.safeUrl
                             if (url != null) {
                                 handleAsyncImageStateChange(
@@ -122,6 +130,11 @@ fun TimelineItemImageView(
                         },
                     )
                 }
+            }
+            // Omnia: a shared reel's preview shows a play button and where it's from.
+            val omniaReelUrl = reelUrlIn(content.caption)
+            if (!hideMediaContent && !isContentBeingValidated && omniaReelUrl != null) {
+                OmniaReelOverlay(reelUrl = omniaReelUrl, loading = omniaReelLoading, modifier = Modifier.matchParentSize())
             }
         }
     }

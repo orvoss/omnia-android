@@ -186,6 +186,13 @@ class FakeMatrixClient(
         flowOf<Optional<RoomInfo>>(Optional.empty())
     }
     var logoutLambda: (Boolean, Boolean) -> Unit = { _, _ -> }
+    var observeRoomTypingMembersLambda: (RoomId) -> Flow<List<UserId>> = { emptyFlow() }
+    var getRoomMemberDisplayNameLambda: (RoomId, UserId) -> Result<String?> = { _, _ -> Result.success(null) }
+
+    override fun observeRoomTypingMembers(roomId: RoomId): Flow<List<UserId>> = observeRoomTypingMembersLambda(roomId)
+
+    override suspend fun getRoomMemberDisplayName(roomId: RoomId, userId: UserId): Result<String?> =
+        getRoomMemberDisplayNameLambda(roomId, userId)
 
     override suspend fun getRoom(roomId: RoomId): BaseRoom? {
         return getRoomResults[roomId]

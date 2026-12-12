@@ -64,9 +64,17 @@ fun ElementThemeApp(
     val isBlackThemeAllowed by remember {
         featureFlagService.isFeatureEnabledFlow(FeatureFlags.AllowBlackTheme)
     }.collectAsState(initial = false)
-    val theme by remember(isBlackThemeAllowed) {
+    val storedTheme by remember(isBlackThemeAllowed) {
         appPreferencesStore.getThemeFlow().mapToTheme(allowBlackTheme = isBlackThemeAllowed)
     }.collectAsState(initial = Theme.System)
+    // Omnia: light or dark synced from another device (OmniaAppearance.mode) becomes this phone's setting.
+    val omniaSyncedMode = OmniaAppearance.current.mode
+    LaunchedEffect(omniaSyncedMode, storedTheme) {
+        val synced = OmniaMode.toTheme(omniaSyncedMode, storedTheme)
+        if (synced != null && synced != storedTheme) appPreferencesStore.setTheme(synced.name)
+    }
+    // Omnia: a VS Code colour theme has one mode, which it forces.
+    val theme = omniaForcedTheme() ?: OmniaMode.toTheme(omniaSyncedMode, storedTheme) ?: storedTheme
     LaunchedEffect(theme) {
         AppCompatDelegate.setDefaultNightMode(
             when (theme) {
@@ -81,7 +89,8 @@ fun ElementThemeApp(
     ) {
         ElementTheme(
             theme = theme,
-            content = content,
+            // Omnia: the VS Code theme's selection and cursor colours.
+            content = { OmniaThemeSelectionColors(content) },
             compoundLight = compoundLight,
             compoundDark = compoundDark,
         )

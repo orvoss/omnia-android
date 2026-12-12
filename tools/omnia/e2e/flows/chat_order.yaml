@@ -1,0 +1,17 @@
+# On the chat list, ${FIRST} is above ${SECOND}, which is above ${THIRD}.
+appId: ${APP_ID}
+---
+- launchApp
+- extendedWaitUntil:
+    visible: ${FIRST}
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      text: ${SECOND}
+      below: ${FIRST}
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      text: ${THIRD}
+      below: ${SECOND}
+    timeout: 30000

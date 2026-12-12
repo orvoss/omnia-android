@@ -37,6 +37,7 @@ import androidx.compose.ui.zIndex
 import io.element.android.appconfig.TimelineConfig
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
+import io.element.android.features.messages.impl.omnia.OmniaDelivery
 import io.element.android.features.messages.impl.timeline.model.ReadReceiptData
 import io.element.android.libraries.designsystem.components.avatar.Avatar
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
@@ -54,6 +55,7 @@ import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.ui.strings.CommonPlurals
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
+import io.element.android.libraries.omnia.R as OmniaR
 
 @Composable
 fun TimelineItemReadReceiptView(
@@ -62,9 +64,16 @@ fun TimelineItemReadReceiptView(
     modifier: Modifier = Modifier,
 ) {
     val content: @Composable (() -> Unit)? = when (state.sendState) {
+        // Omnia: the network refused it (the bridge said so in the chat).
+        null if state.omniaDelivery == OmniaDelivery.Failed -> {
+            @Composable { OmniaNotDeliveredIcon() }
+        }
+        is LocalEventSendState.Sent if state.omniaDelivery == OmniaDelivery.Failed -> {
+            @Composable { OmniaNotDeliveredIcon() }
+        }
         // If null, assume it's Sent and act the same way
         null if state.isLastOutgoingMessage && state.receipts.isEmpty() -> {
-            @Composable { SentIcon() }
+            @Composable { if (state.omniaDelivery == OmniaDelivery.Delivered) OmniaDeliveredIcon() else SentIcon() }
         }
         is LocalEventSendState.Sending -> {
             @Composable { SendingIcon() }
@@ -74,7 +83,7 @@ fun TimelineItemReadReceiptView(
             null
         }
         is LocalEventSendState.Sent if state.isLastOutgoingMessage && state.receipts.isEmpty() -> {
-            @Composable { SentIcon() }
+            @Composable { if (state.omniaDelivery == OmniaDelivery.Delivered) OmniaDeliveredIcon() else SentIcon() }
         }
         is LocalEventSendState.Sent,
         null -> if (state.receipts.isNotEmpty()) {
@@ -105,6 +114,27 @@ private fun SendingIcon() {
         imageVector = CompoundIcons.Circle(),
         contentDescription = stringResource(id = CommonStrings.common_sending),
         tint = ElementTheme.colors.iconSecondary
+    )
+}
+
+// Omnia: delivered to the network, like Beeper's filled check.
+@Composable
+private fun OmniaDeliveredIcon() {
+    Icon(
+        modifier = Modifier.padding(2.dp),
+        imageVector = CompoundIcons.CheckCircleSolid(),
+        contentDescription = stringResource(OmniaR.string.omnia_delivered),
+        tint = ElementTheme.colors.iconSecondary
+    )
+}
+
+@Composable
+private fun OmniaNotDeliveredIcon() {
+    Icon(
+        modifier = Modifier.padding(2.dp),
+        imageVector = CompoundIcons.ErrorSolid(),
+        contentDescription = stringResource(OmniaR.string.omnia_not_delivered),
+        tint = ElementTheme.colors.iconCriticalPrimary
     )
 }
 

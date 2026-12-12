@@ -16,11 +16,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -31,7 +37,12 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.messages.impl.omnia.LocalOmniaFocusFlash
+import io.element.android.features.messages.impl.omnia.LocalOmniaReactionBurst
+import io.element.android.features.messages.impl.omnia.rememberOmniaFocusFlash
+import io.element.android.features.messages.impl.omnia.rememberOmniaReactionBurst
 import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.TimelineRoomInfo
 import io.element.android.features.messages.impl.timeline.components.event.TimelineItemEventContentView
@@ -107,53 +118,55 @@ internal fun TimelineItemRow(
                 eventSink = eventSink,
                 modifier = contentModifier,
                 onContentLayoutChange = onContentLayoutChange,
+                isMine = event.isMine,
             )
         },
 ) {
     val isSelectionModeActive = selectionData.isSelectionModeActive
-    val backgroundModifier = when {
-        timelineItem.isEvent(focusedEventId) && !isSelectionModeActive -> {
-            val focusedEventOffset =
-                if ((timelineItem as? TimelineItem.Event)?.showSenderInformation == true) {
-                    14.dp
-                } else {
-                    2.dp
-                }
-            Modifier.focusedEvent(focusedEventOffset)
-        }
-        else -> {
-            Modifier
-        }
-    }
+    // Omnia: the focused message's bubble flashes and bounces (OmniaFocusFlash) instead of Element's highlight band.
+    val omniaFocusFlash = rememberOmniaFocusFlash(focusedEventId?.takeIf { timelineItem.isEvent(it) && !isSelectionModeActive })
+    // Omnia: a new reaction plays its emoji's animation over the message (OmniaReactionBurst), above the rows around it.
+    var omniaPlaced by remember { mutableStateOf(false) }
+    val omniaReactionBurst = rememberOmniaReactionBurst(
+        event = timelineItem as? TimelineItem.Event,
+        isPlaced = omniaPlaced,
+        enabled = timelineMode !is Timeline.Mode.PinnedEvents && !isSelectionModeActive,
+    )
     val selectableEvent = (timelineItem as? TimelineItem.Event)?.takeIf { selectionData.canBeSelected }
-    Box(modifier = modifier.then(backgroundModifier)) {
-        TimelineItemRowContent(
-            modifier = Modifier.fillMaxWidth(),
-            selectionData = selectionData,
-            timelineItem = timelineItem,
-            timelineMode = timelineMode,
-            timelineRoomInfo = timelineRoomInfo,
-            timelineProtectionState = timelineProtectionState,
-            isLastOutgoingMessage = isLastOutgoingMessage,
-            focusedEventId = focusedEventId,
-            displayThreadSummaries = displayThreadSummaries,
-            onUserDataClick = onUserDataClick,
-            onLinkClick = onLinkClick,
-            onLinkLongClick = onLinkLongClick,
-            onContentClick = onContentClick,
-            onGalleryItemClick = onGalleryItemClick,
-            onLongClick = onLongClick,
-            inReplyToClick = inReplyToClick,
-            onReactionClick = onReactionClick,
-            onReactionLongClick = onReactionLongClick,
-            onMoreReactionsClick = onMoreReactionsClick,
-            onReadReceiptClick = onReadReceiptClick,
-            onJoinCallClick = onJoinCallClick,
-            onSwipeToReply = onSwipeToReply,
-            eventSink = eventSink,
-            animateSizeChanges = animateSizeChanges,
-            eventContentView = eventContentView,
-        )
+    Box(
+        modifier = modifier
+            .onPlaced { omniaPlaced = true }
+            .then(if (omniaReactionBurst != null) Modifier.zIndex(1f) else Modifier)
+    ) {
+        CompositionLocalProvider(LocalOmniaFocusFlash provides omniaFocusFlash, LocalOmniaReactionBurst provides omniaReactionBurst) {
+            TimelineItemRowContent(
+                modifier = Modifier.fillMaxWidth(),
+                selectionData = selectionData,
+                timelineItem = timelineItem,
+                timelineMode = timelineMode,
+                timelineRoomInfo = timelineRoomInfo,
+                timelineProtectionState = timelineProtectionState,
+                isLastOutgoingMessage = isLastOutgoingMessage,
+                focusedEventId = focusedEventId,
+                displayThreadSummaries = displayThreadSummaries,
+                onUserDataClick = onUserDataClick,
+                onLinkClick = onLinkClick,
+                onLinkLongClick = onLinkLongClick,
+                onContentClick = onContentClick,
+                onGalleryItemClick = onGalleryItemClick,
+                onLongClick = onLongClick,
+                inReplyToClick = inReplyToClick,
+                onReactionClick = onReactionClick,
+                onReactionLongClick = onReactionLongClick,
+                onMoreReactionsClick = onMoreReactionsClick,
+                onReadReceiptClick = onReadReceiptClick,
+                onJoinCallClick = onJoinCallClick,
+                onSwipeToReply = onSwipeToReply,
+                eventSink = eventSink,
+                animateSizeChanges = animateSizeChanges,
+                eventContentView = eventContentView,
+            )
+        }
         if (isSelectionModeActive) {
             // In selection mode the whole row toggles selection.
             Box(

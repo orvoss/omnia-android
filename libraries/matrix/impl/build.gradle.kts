@@ -35,6 +35,8 @@ dependencies {
     }
     // Disabled until the platform verifier is ready for production. See CertificateVerifier.kt.
 //    implementation(variantOf(libs.rustls.platform.verifier) { artifactType("aar") })
+    // Omnia: drops the WhatsApp bridge's "(WA)" from names
+    implementation(projects.libraries.omnia)
 
     // The native call's MatrixBackend, over the SDK client. Only this module may hand it a raw SDK client.
     // element-call carries the RTC core, where MatrixBackend lives, as an api dependency.

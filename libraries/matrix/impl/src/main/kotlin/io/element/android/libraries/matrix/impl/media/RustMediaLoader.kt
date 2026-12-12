@@ -16,6 +16,7 @@ import io.element.android.libraries.matrix.api.media.MatrixMediaLoader
 import io.element.android.libraries.matrix.api.media.MediaFile
 import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.impl.exception.mapClientException
+import io.element.android.libraries.omnia.OmniaKeptMedia
 import kotlinx.coroutines.withContext
 import org.matrix.rustcomponents.sdk.Client
 import org.matrix.rustcomponents.sdk.use
@@ -34,11 +35,14 @@ class RustMediaLoader(
 
     override suspend fun loadMediaContent(source: MediaSource): Result<ByteArray> =
         withContext(mediaDispatcher) {
+            keptMedia.read(source)?.let { return@withContext Result.success(it) }
             runCatchingExceptions {
                 source.toRustMediaSource().use { source ->
                     innerClient.getMediaContent(source)
                 }
             }.mapFailure { it.mapClientException() }
+                .onSuccess { keptMedia.save(source, it) }
+                .omniaOrKept(source)
         }
 
     override suspend fun loadMediaThumbnail(
@@ -47,6 +51,7 @@ class RustMediaLoader(
         height: Long
     ): Result<ByteArray> =
         withContext(mediaDispatcher) {
+            keptMedia.read(source)?.let { return@withContext Result.success(it) }
             runCatchingExceptions {
                 source.toRustMediaSource().use { mediaSource ->
                     innerClient.getMediaThumbnail(
@@ -56,6 +61,9 @@ class RustMediaLoader(
                     )
                 }
             }.mapFailure { it.mapClientException() }
+                // An encrypted file has no server thumbnail: this is the whole file.
+                .onSuccess { if (source.json != null) keptMedia.save(source, it) }
+                .omniaOrKept(source)
         }
 
     override suspend fun downloadMediaFile(
@@ -65,6 +73,7 @@ class RustMediaLoader(
         useCache: Boolean,
     ): Result<MediaFile> =
         withContext(mediaDispatcher) {
+            omniaKeptFile(source, filename)?.let { return@withContext Result.success(it) }
             runCatchingExceptions {
                 source.toRustMediaSource().use { mediaSource ->
                     val mediaFile = innerClient.getMediaFile(
@@ -77,6 +86,29 @@ class RustMediaLoader(
                     )
                     RustMediaFile(mediaFile)
                 }
-            }
+            }.onSuccess { keptMedia.save(source, File(it.path())) }
         }
+
+    // Omnia: a file kept on the phone (OmniaKeptMedia), copied to the temp folder.
+    private fun omniaKeptFile(source: MediaSource, filename: String?): MediaFile? {
+        val bytes = keptMedia.read(source) ?: return null
+        val folder = File(cacheDirectory, "omnia-kept-${System.nanoTime()}").apply { mkdirs() }
+        return OmniaKeptMediaFile(File(folder, filename?.takeIf { '/' !in it } ?: "media").apply { writeBytes(bytes) })
+    }
+
+    // Omnia: the copy kept on the phone (OmniaKeptMedia), instead of downloading it again, or when the server no longer has it.
+    private val keptMedia = OmniaKeptMedia.inCache(baseCacheDirectory)
+
+    private fun Result<ByteArray>.omniaOrKept(source: MediaSource): Result<ByteArray> =
+        recoverCatching { error -> keptMedia.read(source) ?: throw error }
+}
+
+/** Omnia: a kept file copied to the temp folder; deleted when closed, like the SDK's. */
+private class OmniaKeptMediaFile(private val file: File) : MediaFile {
+    override fun path(): String = file.path
+    override fun persist(path: String): Boolean = file.renameTo(File(path))
+    override fun close() {
+        file.delete()
+        file.parentFile?.delete()
+    }
 }

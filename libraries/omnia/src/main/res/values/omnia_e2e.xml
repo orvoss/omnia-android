@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Omnia: overridden by app/build.gradle.kts in the emulator test build only (-Pomnia.e2eHomeserver, tools/omnia/e2e). -->
+<resources>
+    <string name="omnia_e2e_homeserver" translatable="false" />
+    <bool name="omnia_e2e">false</bool>
+</resources>

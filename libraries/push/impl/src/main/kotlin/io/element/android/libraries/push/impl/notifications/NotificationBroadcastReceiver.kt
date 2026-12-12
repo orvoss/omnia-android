@@ -31,6 +31,8 @@ class NotificationBroadcastReceiver : BroadcastReceiver() {
         const val KEY_ROOM_ID = "roomID"
         const val KEY_THREAD_ID = "threadID"
         const val KEY_EVENT_ID = "eventID"
+        // Omnia: where a reply goes, when not to the notification's room (a merged chat's other room).
+        const val KEY_OMNIA_REPLY_ROOM_ID = "omniaReplyRoomID"
         const val KEY_TEXT_REPLY = "key_text_reply"
     }
 }

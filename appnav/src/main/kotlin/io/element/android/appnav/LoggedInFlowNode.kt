@@ -93,6 +93,7 @@ import io.element.android.libraries.matrix.api.permalink.PermalinkData
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.sync.SyncService
 import io.element.android.libraries.matrix.api.verification.VerificationRequest
+import io.element.android.libraries.omnia.OmniaMergedChats
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.push.api.notifications.conversations.NotificationConversationService
 import io.element.android.libraries.ui.common.nodes.EmptyState
@@ -158,6 +159,8 @@ class LoggedInFlowNode(
     private val activeLiveLocationShareManager: ActiveLiveLocationShareManager,
     private val locationService: LocationService,
     loggedInEventProcessorFactory: LoggedInEventProcessor.Factory,
+    // Omnia: resolve secondary rooms of a merged chat to its main room when opening a chat.
+    private val omniaMergedChats: OmniaMergedChats,
 ) : BaseFlowNode<LoggedInFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = NavTarget.Placeholder,
@@ -407,7 +410,7 @@ class LoggedInFlowNode(
                                 } else {
                                     backstack.replace(
                                         NavTarget.Room(
-                                            roomIdOrAlias = data.roomIdOrAlias,
+                                            roomIdOrAlias = resolveMergedRoom(data.roomIdOrAlias),
                                             serverNames = data.viaParameters,
                                             trigger = JoinedRoomAnalyticsEvent.Trigger.Timeline,
                                             initialElement = RoomNavigationTarget.Root(data.eventId),
@@ -619,6 +622,13 @@ class LoggedInFlowNode(
         }
     }
 
+    /** Omnia: resolves a secondary room of a merged chat to its main room so the merged chat opens instead. */
+    private fun resolveMergedRoom(roomIdOrAlias: RoomIdOrAlias): RoomIdOrAlias {
+        if (roomIdOrAlias !is RoomIdOrAlias.Id) return roomIdOrAlias
+        val mainRoomId = omniaMergedChats.roomsMergedWith(roomIdOrAlias.roomId).firstOrNull() ?: return roomIdOrAlias
+        return if (mainRoomId == roomIdOrAlias.roomId) roomIdOrAlias else mainRoomId.toRoomIdOrAlias()
+    }
+
     suspend fun attachRoom(
         roomIdOrAlias: RoomIdOrAlias,
         serverNames: List<String> = emptyList(),
@@ -630,13 +640,20 @@ class LoggedInFlowNode(
         waitForNavTargetAttached { navTarget ->
             navTarget is NavTarget.Home
         }
+        val resolvedRoomIdOrAlias = resolveMergedRoom(roomIdOrAlias)
+        // If we redirected from a secondary room to the merged chat's main room, drop any preloaded secondary JoinedRoom.
+        val resolvedInitialElement = if (resolvedRoomIdOrAlias != roomIdOrAlias && initialElement is RoomNavigationTarget.Root) {
+            initialElement.copy(joinedRoom = null)
+        } else {
+            initialElement
+        }
         attachChild<RoomFlowNode> {
             val roomNavTarget = NavTarget.Room(
-                roomIdOrAlias = roomIdOrAlias,
+                roomIdOrAlias = resolvedRoomIdOrAlias,
                 serverNames = serverNames,
                 roomDescription = roomDescription,
                 trigger = trigger,
-                initialElement = initialElement,
+                initialElement = resolvedInitialElement,
             )
             backstack.accept(AttachRoomOperation(roomNavTarget, clearBackstack))
         }
@@ -645,8 +662,8 @@ class LoggedInFlowNode(
         // This means we may attach some new nodes to that one, which will be quickly replaced by the one instantiated above
         return waitForChildAttached<RoomFlowNode, NavTarget> {
             it is NavTarget.Room &&
-                it.roomIdOrAlias == roomIdOrAlias &&
-                it.initialElement == initialElement
+                it.roomIdOrAlias == resolvedRoomIdOrAlias &&
+                it.initialElement == resolvedInitialElement
         }
     }
 

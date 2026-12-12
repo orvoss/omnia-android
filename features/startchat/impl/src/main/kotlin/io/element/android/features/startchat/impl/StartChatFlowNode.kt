@@ -24,6 +24,7 @@ import io.element.android.annotations.ContributesNode
 import io.element.android.features.createroom.api.CreateRoomEntryPoint
 import io.element.android.features.startchat.api.StartChatEntryPoint
 import io.element.android.features.startchat.impl.joinbyaddress.JoinRoomByAddressNode
+import io.element.android.features.startchat.impl.omnia.OmniaNewChatNode
 import io.element.android.features.startchat.impl.root.StartChatNode
 import io.element.android.libraries.architecture.BackstackView
 import io.element.android.libraries.architecture.BaseFlowNode
@@ -58,6 +59,10 @@ class StartChatFlowNode(
 
         @Parcelize
         data object JoinByAddress : NavTarget
+
+        // Omnia: start a chat on a bridged network.
+        @Parcelize
+        data object OmniaNewChat : NavTarget
     }
 
     private val callback: StartChatEntryPoint.Callback = callback()
@@ -90,6 +95,10 @@ class StartChatFlowNode(
             }
             NavTarget.JoinByAddress -> {
                 createNode<JoinRoomByAddressNode>(buildContext = buildContext, plugins = listOf(navigator))
+            }
+            // Omnia: start a chat on a bridged network.
+            NavTarget.OmniaNewChat -> {
+                createNode<OmniaNewChatNode>(buildContext = buildContext, plugins = listOf(navigator))
             }
         }
     }

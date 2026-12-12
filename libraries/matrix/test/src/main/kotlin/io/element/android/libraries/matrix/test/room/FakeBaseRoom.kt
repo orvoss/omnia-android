@@ -157,6 +157,9 @@ class FakeBaseRoom(
         return setIsFavoriteResult(isFavorite)
     }
 
+    // Omnia
+    override suspend fun setIsLowPriority(isLowPriority: Boolean): Result<Unit> = Result.success(Unit)
+
     override suspend fun markAsRead(receiptType: ReceiptType): Result<Unit> {
         return markAsReadResult(receiptType)
     }

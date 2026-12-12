@@ -11,6 +11,7 @@ package io.element.android.features.home.impl.filters
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.home.impl.R
 import org.junit.Test
+import io.element.android.libraries.omnia.R as OmniaR
 
 class RoomListFiltersEmptyStateResourcesTest {
     @Test
@@ -43,7 +44,7 @@ class RoomListFiltersEmptyStateResourcesTest {
         val selectedFilters = listOf(RoomListFilter.Rooms)
         val result = RoomListFiltersEmptyStateResources.fromSelectedFilters(selectedFilters, isSpaceFilterSelected = false)
         assertThat(result).isNotNull()
-        assertThat(result?.title).isEqualTo(R.string.screen_roomlist_filter_rooms_empty_state_title)
+        assertThat(result?.title).isEqualTo(OmniaR.string.omnia_filter_groups_empty)
         assertThat(result?.subtitle).isEqualTo(R.string.screen_roomlist_filter_mixed_empty_state_subtitle)
     }
 
@@ -52,8 +53,8 @@ class RoomListFiltersEmptyStateResourcesTest {
         val selectedFilters = listOf(RoomListFilter.Favourites)
         val result = RoomListFiltersEmptyStateResources.fromSelectedFilters(selectedFilters, isSpaceFilterSelected = false)
         assertThat(result).isNotNull()
-        assertThat(result?.title).isEqualTo(R.string.screen_roomlist_filter_favourites_empty_state_title)
-        assertThat(result?.subtitle).isEqualTo(R.string.screen_roomlist_filter_favourites_empty_state_subtitle)
+        assertThat(result?.title).isEqualTo(OmniaR.string.omnia_filter_pinned_empty)
+        assertThat(result?.subtitle).isEqualTo(OmniaR.string.omnia_filter_pinned_empty_subtitle)
     }
 
     @Test

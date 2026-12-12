@@ -52,8 +52,10 @@ import io.element.android.libraries.mediaviewer.impl.details.MediaBottomSheetSta
 import io.element.android.libraries.mediaviewer.impl.model.GroupedMediaItems
 import io.element.android.libraries.mediaviewer.impl.model.aMediaItemImage
 import io.element.android.libraries.mediaviewer.impl.model.aMediaItemLoadingIndicator
+import io.element.android.libraries.mediaviewer.impl.omnia.FakeOmniaTranslations
 import io.element.android.libraries.mediaviewer.test.FakeLocalMediaActions
 import io.element.android.libraries.mediaviewer.test.FakeLocalMediaFactory
+import io.element.android.libraries.omnia.OmniaTranslations
 import io.element.android.services.toolbox.test.systemclock.FakeSystemClock
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.lambda.lambdaRecorder
@@ -1000,6 +1002,7 @@ internal fun TestScope.createMediaViewerPresenter(
     htmlConverterProvider: HtmlConverterProvider = FakeHtmlConverterProvider(),
     textPillificator: TextPillificator = FakeTextPillificator(),
     featureFlagService: FakeFeatureFlagService = FakeFeatureFlagService(),
+    omniaTranslations: OmniaTranslations = FakeOmniaTranslations(),
 ): MediaViewerPresenter {
     val actualInputs = inputs ?: createMediaViewerEntryPointParams(eventId = eventId, mode = mode)
     val actualMode = when (actualInputs) {
@@ -1029,6 +1032,7 @@ internal fun TestScope.createMediaViewerPresenter(
         textPillificator = textPillificator,
         htmlMessageParser = FakeHtmlMessageParser(parseResult = { DocumentNode(persistentListOf()) }),
         featureFlagService = featureFlagService,
+        omniaTranslations = omniaTranslations,
     )
 }
 

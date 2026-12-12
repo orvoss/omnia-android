@@ -136,7 +136,8 @@ class HomePresenter(
             snackbarMessage = snackbarMessage,
             canReportBug = canReportBug,
             showMultiAccountAnnouncement = showMultiAccountAnnouncement,
-            totalUnreadCount = totalUnreadCount,
+            // Omnia: hidden chats don't count.
+            totalUnreadCount = roomListState.omniaUnreadCount?.toLong() ?: totalUnreadCount,
             eventSink = ::handleEvent,
         )
     }

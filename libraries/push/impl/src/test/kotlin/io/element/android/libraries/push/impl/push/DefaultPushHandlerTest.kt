@@ -251,6 +251,8 @@ class DefaultPushHandlerTest {
                 FakeSyncPendingNotificationsRequestBuilder()
             },
             dispatchers = dispatchers,
+            omniaRelayPushes = { false },
+            omniaReadElsewhereCleaner = {},
         )
     }
 }

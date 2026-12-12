@@ -9,6 +9,7 @@
 package io.element.android.libraries.mediaviewer.impl.viewer
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -41,6 +42,9 @@ import io.element.android.libraries.mediaviewer.api.local.LocalMediaFactory
 import io.element.android.libraries.mediaviewer.impl.datasource.FocusedTimelineMediaGalleryDataSourceFactory
 import io.element.android.libraries.mediaviewer.impl.datasource.TimelineMediaGalleryDataSource
 import io.element.android.libraries.mediaviewer.impl.model.hasEvent
+import io.element.android.libraries.omnia.LocalOmniaPlayback
+import io.element.android.libraries.omnia.OmniaMediaStreams
+import io.element.android.libraries.omnia.OmniaPlaybackSettings
 import io.element.android.services.toolbox.api.systemclock.SystemClock
 
 @ContributesNode(RoomScope::class)
@@ -62,6 +66,8 @@ class MediaViewerNode(
     private val enterpriseService: EnterpriseService,
     contentScannerService: ContentScannerService,
     private val contentValidationCache: EventContentValidationCache,
+    private val omniaMediaStreams: OmniaMediaStreams = OmniaMediaStreams.None,
+    private val omniaPlaybackSettings: OmniaPlaybackSettings = OmniaPlaybackSettings.None,
 ) : Node(buildContext, plugins = plugins),
     MediaViewerNavigator {
     private val callback: MediaViewerEntryPoint.Callback = callback()
@@ -150,6 +156,7 @@ class MediaViewerNode(
             pagerKeysHandler = pagerKeysHandler,
             contentScannerService = contentScannerService,
             contentValidationCache = contentValidationCache,
+            omniaMediaStreams = omniaMediaStreams,
         )
     )
 
@@ -161,14 +168,16 @@ class MediaViewerNode(
         ForcedDarkElementTheme(
             colors = colors,
         ) {
-            val state = presenter.present()
-            MediaViewerView(
-                state = state,
-                textFileViewer = textFileViewer,
-                modifier = modifier,
-                audioFocus = audioFocus,
-                onBackClick = callback::onDone,
-            )
+            CompositionLocalProvider(LocalOmniaPlayback provides omniaPlaybackSettings) {
+                val state = presenter.present()
+                MediaViewerView(
+                    state = state,
+                    textFileViewer = textFileViewer,
+                    modifier = modifier,
+                    audioFocus = audioFocus,
+                    onBackClick = callback::onDone,
+                )
+            }
         }
     }
 }

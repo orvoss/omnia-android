@@ -35,6 +35,7 @@ import io.element.android.tests.testutils.clickOn
 import io.element.android.tests.testutils.ensureCalledOnce
 import io.element.android.tests.testutils.ensureCalledOnceWithParam
 import io.element.android.tests.testutils.robolectric.RobolectricTest
+import io.element.android.tests.testutils.scrollToAndClickOn
 import io.element.android.tests.testutils.setSafeContent
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -257,7 +258,7 @@ class RoomListViewTest : RobolectricTest() {
             // Remove automatic initial events
             eventsRecorder.clear()
 
-            clickOn(CommonStrings.common_settings)
+            scrollToAndClickOn(CommonStrings.common_settings)
         }
 
         eventsRecorder.assertSingle(RoomListEvent.HideContextMenu)

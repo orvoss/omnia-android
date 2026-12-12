@@ -64,6 +64,9 @@ class RoomDetailsNode(
         fun navigateToRoomCall(callIntent: CallIntent)
         fun navigateToReportRoom()
         fun navigateToSelectNewOwnersWhenLeaving()
+
+        // Omnia: the chat's search. Nothing to open yet, so it goes back to the chat.
+        fun navigateToChatSearch() = navigateBack()
     }
 
     private val presenter = presenterFactory.create(this)
@@ -137,6 +140,7 @@ class RoomDetailsNode(
             onSecurityAndPrivacyClick = callback::navigateToSecurityAndPrivacy,
             onProfileClick = callback::navigateToRoomMemberDetails,
             onReportRoomClick = callback::navigateToReportRoom,
+            onSearchClick = callback::navigateToChatSearch,
             leaveRoomView = {
                 leaveRoomRenderer.Render(
                     state = state.leaveRoomState,

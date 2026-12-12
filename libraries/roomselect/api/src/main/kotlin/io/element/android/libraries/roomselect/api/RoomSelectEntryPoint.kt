@@ -25,6 +25,8 @@ interface RoomSelectEntryPoint : FeatureEntryPoint {
         val sessionId: SessionId,
         val mode: RoomSelectMode,
         val maxNumberOfRooms: Int,
+        // Omnia: pre-selected chat when launched from an Android Direct Share conversation shortcut.
+        val initialSelectedRoomId: RoomId? = null,
     )
 
     fun createNode(

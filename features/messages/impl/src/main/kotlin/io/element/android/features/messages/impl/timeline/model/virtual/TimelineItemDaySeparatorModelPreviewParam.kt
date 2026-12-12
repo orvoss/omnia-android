@@ -13,7 +13,10 @@ import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 class TimelineItemDaySeparatorModelPreviewParam : PreviewParameterProvider<TimelineItemDaySeparatorModel> {
     override val values = sequenceOf(
         aTimelineItemDaySeparatorModel("Today"),
-        aTimelineItemDaySeparatorModel("March 6, 2023")
+        aTimelineItemDaySeparatorModel("March 6, 2023"),
+        // Omnia: a new day with its first message's time, and a gap between messages.
+        TimelineItemDaySeparatorModel(formattedDate = "Yesterday", omniaTime = "9:15 pm"),
+        TimelineItemDaySeparatorModel(formattedDate = "3:42 pm", omniaTimeGap = true),
     )
 }
 

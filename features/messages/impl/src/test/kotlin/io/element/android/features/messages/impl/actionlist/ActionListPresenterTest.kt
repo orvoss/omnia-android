@@ -45,11 +45,17 @@ import io.element.android.libraries.matrix.test.A_TRANSACTION_ID
 import io.element.android.libraries.matrix.test.A_USER_ID
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.aRoomInfo
+import io.element.android.libraries.omnia.OmniaChatFeaturesProvider
+import io.element.android.libraries.omnia.OmniaReactionFavouritesProvider
+import io.element.android.libraries.omnia.OmniaTranslated
+import io.element.android.libraries.omnia.OmniaTranslationEngine
+import io.element.android.libraries.omnia.OmniaTranslations
 import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.test
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -179,6 +185,8 @@ class ActionListPresenterTest {
                         TimelineItemAction.Forward,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaMakeTask,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.CopyText,
                         TimelineItemAction.ViewSource,
                         TimelineItemAction.ReportContent,
@@ -226,6 +234,8 @@ class ActionListPresenterTest {
                         TimelineItemAction.Forward,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaMakeTask,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.CopyText,
                         TimelineItemAction.ViewSource,
                         TimelineItemAction.ReportContent,
@@ -271,6 +281,8 @@ class ActionListPresenterTest {
                         TimelineItemAction.Forward,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaMakeTask,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.CopyText,
                         TimelineItemAction.ViewSource,
                         TimelineItemAction.ReportContent,
@@ -317,6 +329,8 @@ class ActionListPresenterTest {
                         TimelineItemAction.Forward,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaMakeTask,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.CopyText,
                         TimelineItemAction.ViewSource,
                         TimelineItemAction.ReportContent,
@@ -364,6 +378,8 @@ class ActionListPresenterTest {
                         TimelineItemAction.Forward,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaMakeTask,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.CopyText,
                         TimelineItemAction.ViewSource,
                         TimelineItemAction.ReportContent,
@@ -411,6 +427,8 @@ class ActionListPresenterTest {
                         TimelineItemAction.Edit,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaMakeTask,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.CopyText,
                         TimelineItemAction.ViewSource,
                         TimelineItemAction.Redact,
@@ -458,6 +476,8 @@ class ActionListPresenterTest {
                         TimelineItemAction.Edit,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaMakeTask,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.CopyText,
                         TimelineItemAction.ViewSource,
                         TimelineItemAction.Redact,
@@ -504,6 +524,8 @@ class ActionListPresenterTest {
                         TimelineItemAction.Edit,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaMakeTask,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.CopyText,
                         TimelineItemAction.ViewSource,
                     ),
@@ -546,6 +568,8 @@ class ActionListPresenterTest {
                     actions = persistentListOf(
                         TimelineItemAction.Forward,
                         TimelineItemAction.CopyLink,
+                        TimelineItemAction.OmniaMakeTask,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.CopyText,
                         TimelineItemAction.ViewSource,
                     ),
@@ -592,6 +616,7 @@ class ActionListPresenterTest {
                         TimelineItemAction.AddCaption,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.ViewSource,
                         TimelineItemAction.Redact,
                     ),
@@ -637,6 +662,7 @@ class ActionListPresenterTest {
                         TimelineItemAction.Forward,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.ViewSource,
                         TimelineItemAction.Redact,
                     ),
@@ -681,6 +707,7 @@ class ActionListPresenterTest {
                         TimelineItemAction.Reply,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.ViewSource,
                         TimelineItemAction.Redact,
                     ),
@@ -757,6 +784,8 @@ class ActionListPresenterTest {
                         TimelineItemAction.EditCaption,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaMakeTask,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.CopyCaption,
                         TimelineItemAction.RemoveCaption,
                         TimelineItemAction.ViewSource,
@@ -806,6 +835,8 @@ class ActionListPresenterTest {
                         TimelineItemAction.Forward,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaMakeTask,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.CopyCaption,
                         TimelineItemAction.ViewSource,
                         TimelineItemAction.ReportContent,
@@ -916,6 +947,8 @@ class ActionListPresenterTest {
                         TimelineItemAction.Edit,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaMakeTask,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.CopyText,
                         TimelineItemAction.Redact,
                     ),
@@ -960,6 +993,8 @@ class ActionListPresenterTest {
                         TimelineItemAction.Forward,
                         TimelineItemAction.Edit,
                         TimelineItemAction.CopyLink,
+                        TimelineItemAction.OmniaMakeTask,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.CopyText,
                         TimelineItemAction.ViewSource,
                         TimelineItemAction.Redact,
@@ -1012,6 +1047,8 @@ class ActionListPresenterTest {
                         TimelineItemAction.Edit,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Unpin,
+                        TimelineItemAction.OmniaMakeTask,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.CopyText,
                         TimelineItemAction.ViewSource,
                         TimelineItemAction.Redact,
@@ -1077,6 +1114,8 @@ class ActionListPresenterTest {
             val messageEvent = aMessageEvent(
                 // No event id, so it's not sent yet
                 eventId = null,
+                // Omnia: a local echo has a transaction id (Omnia looks up the message's room with it).
+                transactionId = A_TRANSACTION_ID,
                 isMine = true,
                 canBeRepliedTo = false,
                 content = TimelineItemTextContent(body = A_MESSAGE, htmlDocument = null, isEdited = false, formattedBody = A_MESSAGE),
@@ -1103,6 +1142,7 @@ class ActionListPresenterTest {
                     verifiedUserSendFailure = VerifiedUserSendFailure.None,
                     actions = persistentListOf(
                         TimelineItemAction.Edit,
+                        TimelineItemAction.OmniaMakeTask,
                         TimelineItemAction.CopyText,
                         TimelineItemAction.Redact,
                     ),
@@ -1147,6 +1187,7 @@ class ActionListPresenterTest {
                         TimelineItemAction.EditPoll,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.Redact,
                     ),
                     recentEmojis = suggestedEmojis,
@@ -1189,6 +1230,7 @@ class ActionListPresenterTest {
                         TimelineItemAction.Reply,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.Redact,
                     ),
                     recentEmojis = suggestedEmojis,
@@ -1230,6 +1272,7 @@ class ActionListPresenterTest {
                         TimelineItemAction.Reply,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.Redact,
                     ),
                     recentEmojis = suggestedEmojis,
@@ -1274,6 +1317,7 @@ class ActionListPresenterTest {
                         TimelineItemAction.Forward,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.Redact,
                     ),
                     recentEmojis = suggestedEmojis,
@@ -1384,6 +1428,7 @@ class ActionListPresenterTest {
                         TimelineItemAction.Forward,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.Redact,
                     ),
                     recentEmojis = suggestedEmojis,
@@ -1436,6 +1481,7 @@ class ActionListPresenterTest {
                         TimelineItemAction.Forward,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.Redact,
                     ),
                     recentEmojis = suggestedEmojis,
@@ -1489,6 +1535,7 @@ class ActionListPresenterTest {
                         TimelineItemAction.Forward,
                         TimelineItemAction.CopyLink,
                         TimelineItemAction.Pin,
+                        TimelineItemAction.OmniaSelect,
                         TimelineItemAction.Redact,
                     ),
                     recentEmojis = suggestedEmojis,
@@ -1608,5 +1655,22 @@ private fun createActionListPresenter(
         timelineMode = timelineMode,
         featureFlagService = featureFlagService,
         getRecentEmojis = recentEmojis,
+        omniaChatFeatures = OmniaChatFeaturesProvider.None,
+        omniaTranslations = NoOmniaTranslations,
+        omniaReactionFavourites = OmniaReactionFavouritesProvider.None,
     )
+}
+
+/** Omnia: no "Translate" in the menu, so upstream's expected action lists hold. */
+private object NoOmniaTranslations : OmniaTranslations {
+    override val translatedRooms = MutableStateFlow(emptySet<String>())
+    override val lastEngine = MutableStateFlow<OmniaTranslationEngine?>(null)
+    override var geminiKey: String? = null
+    override val targetLanguage = "en"
+    override fun setRoomTranslated(roomId: String, translated: Boolean) = Unit
+    override suspend fun detectLanguage(texts: List<String>): String? = null
+    override suspend fun translate(texts: List<String>, target: String): List<OmniaTranslated?> = texts.map { null }
+    override fun cachedTranslation(text: String): String? = null
+    override fun outgoingLanguage(roomId: String): String? = null
+    override fun setOutgoingLanguage(roomId: String, language: String?) = Unit
 }

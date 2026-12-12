@@ -1,0 +1,15 @@
+# Restarts the app on the chat list and opens the chat named ${NAME}.
+appId: ${APP_ID}
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Inbox"
+    timeout: 30000
+- scrollUntilVisible:
+    element: ${NAME}
+    timeout: 30000
+- tapOn: ${NAME}
+- extendedWaitUntil:
+    visible:
+      id: "text_editor"
+    timeout: 15000

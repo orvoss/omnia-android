@@ -164,8 +164,12 @@ class ExoPlayerForPreview(
     override fun getContentPosition(): Long = throw NotImplementedError()
     override fun getContentBufferedPosition(): Long = throw NotImplementedError()
     override fun getAudioAttributes(): AudioAttributes = throw NotImplementedError()
-    override fun setVolume(volume: Float) = throw NotImplementedError()
-    override fun getVolume(): Float = throw NotImplementedError()
+    // Omnia: MediaVideoView and MediaAudioView apply synced playback volume on launch.
+    private var currentVolume: Float = 1f
+    override fun setVolume(volume: Float) {
+        currentVolume = volume
+    }
+    override fun getVolume(): Float = currentVolume
     override fun mute() {}
     override fun unmute() {}
     override fun clearVideoSurface() {}

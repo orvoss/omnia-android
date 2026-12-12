@@ -11,6 +11,7 @@ package io.element.android.features.home.impl.filters
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.home.impl.filters.selection.DefaultFilterSelectionStrategy
 import io.element.android.features.home.impl.filters.selection.FilterSelectionState
+import io.element.android.features.home.impl.omnia.OmniaRoomListFilter
 import io.element.android.tests.testutils.awaitLastSequentialItem
 import io.element.android.tests.testutils.test
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -139,5 +140,6 @@ private fun filterSelectionState(filter: RoomListFilter, selected: Boolean) = Fi
 private fun TestScope.createRoomListFiltersPresenter(): RoomListFiltersPresenter {
     return RoomListFiltersPresenter(
         filterSelectionStrategy = DefaultFilterSelectionStrategy(),
+        omniaFilter = OmniaRoomListFilter(),
     )
 }

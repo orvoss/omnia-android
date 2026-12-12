@@ -27,6 +27,8 @@ dependencies {
     allFeaturesApi(project)
 
     implementation(projects.libraries.core)
+    // Omnia
+    implementation(projects.libraries.omnia)
     implementation(projects.libraries.accountselect.api)
     implementation(projects.libraries.androidutils)
     implementation(projects.libraries.architecture)

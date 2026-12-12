@@ -28,6 +28,8 @@ interface SimplePlayer {
     fun pause()
     fun seekTo(positionMs: Long)
     fun setPlaybackSpeed(speed: Float)
+    // Omnia: synced playback volume.
+    fun setVolume(volume: Float) = Unit
     fun release()
     interface Listener {
         fun onIsPlayingChanged(isPlaying: Boolean)
@@ -75,6 +77,10 @@ class DefaultSimplePlayer(
 
     override fun setPlaybackSpeed(speed: Float) {
         p.setPlaybackParameters(p.playbackParameters.withSpeed(speed))
+    }
+
+    override fun setVolume(volume: Float) {
+        p.volume = volume
     }
 
     override fun release() = p.release()

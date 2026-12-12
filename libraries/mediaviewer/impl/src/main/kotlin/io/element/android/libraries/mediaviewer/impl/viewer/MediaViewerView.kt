@@ -111,6 +111,7 @@ import io.element.android.libraries.mediaviewer.impl.details.MediaDetailsBottomS
 import io.element.android.libraries.mediaviewer.impl.local.LocalMediaView
 import io.element.android.libraries.mediaviewer.impl.local.PlayableState
 import io.element.android.libraries.mediaviewer.impl.local.rememberLocalMediaViewState
+import io.element.android.libraries.mediaviewer.impl.omnia.omniaViewerTopBarBrush
 import io.element.android.libraries.mediaviewer.impl.util.bgCanvasWithTransparency
 import io.element.android.libraries.textcomposer.ElementRichTextEditorStyle
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -603,8 +604,10 @@ private fun MediaViewerTopBar(
                 }
             }
         },
+        // Omnia: a dark fade over the media instead of a grey bar.
+        modifier = Modifier.background(omniaViewerTopBarBrush),
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = bgCanvasWithTransparency,
+            containerColor = Color.Transparent,
         ),
         navigationIcon = { BackButton(onClick = onBackClick) },
         actions = {

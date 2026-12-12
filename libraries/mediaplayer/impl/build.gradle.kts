@@ -24,6 +24,8 @@ dependencies {
 
     implementation(projects.libraries.audio.api)
     implementation(projects.libraries.di)
+    // Omnia: synced playback volume (OmniaPlaybackSettings).
+    implementation(projects.libraries.omnia)
 
     implementation(libs.coroutines.core)
 

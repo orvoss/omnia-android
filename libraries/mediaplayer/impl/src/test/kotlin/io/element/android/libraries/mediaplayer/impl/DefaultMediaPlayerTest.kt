@@ -16,6 +16,8 @@ import io.element.android.libraries.audio.api.AudioFocus
 import io.element.android.libraries.audio.api.AudioFocusRequester
 import io.element.android.libraries.audio.test.FakeAudioFocus
 import io.element.android.libraries.mediaplayer.api.MediaPlayer
+import io.element.android.libraries.omnia.OmniaPlaybackSettings
+import io.element.android.libraries.omnia.OmniaPlaybackState
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import kotlinx.coroutines.TimeoutCancellationException
@@ -420,12 +422,34 @@ class DefaultMediaPlayerTest {
         }
     }
 
+    @Test
+    fun `applies synced playback volume and stays audible when muted`() = runTest {
+        val playbackState = kotlinx.coroutines.flow.MutableStateFlow(OmniaPlaybackState(volume = 0.65f, muted = true))
+        val playback = object : OmniaPlaybackSettings {
+            override val state = playbackState
+            override suspend fun refresh() = Unit
+            override suspend fun set(volume: Float, muted: Boolean) = Result.success(Unit)
+            override fun update(volume: Float, muted: Boolean) {
+                playbackState.value = OmniaPlaybackState(volume, muted)
+            }
+        }
+        val simplePlayer = FakeSimplePlayer()
+        createDefaultMediaPlayer(simplePlayer = simplePlayer, omniaPlaybackSettings = playback)
+        assertThat(simplePlayer.lastVolume).isEqualTo(0.65f)
+
+        playback.update(volume = 0.35f, muted = true)
+        testScheduler.runCurrent()
+        assertThat(simplePlayer.lastVolume).isEqualTo(0.35f)
+    }
+
     private fun TestScope.createDefaultMediaPlayer(
         simplePlayer: SimplePlayer = FakeSimplePlayer(),
         audioFocus: AudioFocus = FakeAudioFocus(),
+        omniaPlaybackSettings: OmniaPlaybackSettings = OmniaPlaybackSettings.None,
     ): DefaultMediaPlayer = DefaultMediaPlayer(
         player = simplePlayer,
         sessionCoroutineScope = backgroundScope,
         audioFocus = audioFocus,
+        omniaPlaybackSettings = omniaPlaybackSettings,
     )
 }

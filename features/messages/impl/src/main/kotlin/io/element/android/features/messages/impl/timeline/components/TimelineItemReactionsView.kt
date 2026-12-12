@@ -29,6 +29,7 @@ import io.element.android.libraries.architecture.coverage.ExcludeFromCoverage
 import io.element.android.libraries.designsystem.icons.CompoundDrawables
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
+import io.element.android.libraries.omnia.omniaCleanLayout
 import kotlinx.collections.immutable.ImmutableList
 
 @Composable
@@ -99,7 +100,8 @@ private fun TimelineItemReactionsView(
                     onLongClick = {}
                 )
             },
-            addMoreButton = if (userCanSendReaction) {
+            // Omnia: clean layout omits the persistent add-reaction pill (long-pressing opens the reaction bar).
+            addMoreButton = if (userCanSendReaction && !omniaCleanLayout()) {
                 {
                     CompositionLocalProvider(LocalLayoutDirection provides currentLayout) {
                         MessagesReactionButton(

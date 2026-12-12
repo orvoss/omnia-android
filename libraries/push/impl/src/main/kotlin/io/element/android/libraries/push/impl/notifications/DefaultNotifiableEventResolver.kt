@@ -52,15 +52,25 @@ import io.element.android.libraries.matrix.api.timeline.item.event.TextMessageTy
 import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.VoiceMessageType
 import io.element.android.libraries.matrix.ui.messages.toPlainText
+import io.element.android.libraries.omnia.OmniaKeptMessages
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.omnia.OmniaNotificationRules
+import io.element.android.libraries.omnia.OmniaReactionNotifications
+import io.element.android.libraries.omnia.reelNotificationBody
 import io.element.android.libraries.push.impl.R
 import io.element.android.libraries.push.impl.db.PushRequest
 import io.element.android.libraries.push.impl.notifications.model.InviteNotifiableEvent
 import io.element.android.libraries.push.impl.notifications.model.NotifiableMessageEvent
 import io.element.android.libraries.push.impl.notifications.model.ResolvedPushEvent
+import io.element.android.libraries.push.impl.omnia.omniaReactionBody
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.toolbox.api.strings.StringProvider
 import timber.log.Timber
+import io.element.android.libraries.omnia.R as OmniaR
+
+/** Omnia: [NotifiableMessageEvent.type] of a reaction's notification (opened without focusing the reaction). */
+const val OMNIA_REACTION_EVENT_TYPE = "m.reaction"
 
 private val loggerTag = LoggerTag("DefaultNotifiableEventResolver", LoggerTag.NotificationLoggerTag)
 
@@ -97,6 +107,7 @@ class DefaultNotifiableEventResolver(
     private val fallbackNotificationFactory: FallbackNotificationFactory,
     private val featureFlagService: FeatureFlagService,
     private val sessionStore: SessionStore,
+    private val omniaKeptMessages: OmniaKeptMessages,
 ) : NotifiableEventResolver {
     override suspend fun resolveEvents(
         sessionId: SessionId,
@@ -142,6 +153,33 @@ class DefaultNotifiableEventResolver(
         )
     }
 
+    /** Omnia: the notification for a reaction to one of [userId]'s messages, or null for any other reaction. */
+    private suspend fun NotificationData.omniaReactionEvent(userId: SessionId, reactedEventId: String): NotifiableMessageEvent? {
+        val session = sessionStore.getSession(userId.value) ?: return null
+        val reaction = OmniaReactionNotifications.read(session, roomId.value, eventId.value, reactedEventId) ?: return null
+        if (reaction.reactedSender != userId.value) return null
+        val senderId = runCatching { UserId(reaction.sender) }.getOrNull() ?: return null
+        if (senderId == userId) return null
+        val body = omniaReactionBody(stringProvider, reaction)
+        val senderName = getDisambiguatedDisplayName(senderId)
+        val omniaDm = isDm || OmniaNetwork.ofUser(senderId) != null && (isDirect || roomDisplayName == senderName)
+        return buildNotifiableMessageEvent(
+            sessionId = userId,
+            senderId = senderId,
+            roomId = roomId,
+            eventId = eventId,
+            noisy = isNoisy,
+            timestamp = timestamp,
+            senderDisambiguatedDisplayName = senderName,
+            body = body,
+            roomName = roomDisplayName,
+            roomIsDm = omniaDm,
+            roomAvatarPath = roomAvatarUrl ?: senderAvatarUrl.takeIf { omniaDm },
+            senderAvatarPath = senderAvatarUrl,
+            type = OMNIA_REACTION_EVENT_TYPE,
+        )
+    }
+
     private fun NotificationContent.senderIdOrNull(): UserId? = when (this) {
         is NotificationContent.MessageLike.RoomMessage -> senderId
         is NotificationContent.MessageLike.Poll -> senderId
@@ -177,6 +215,13 @@ class DefaultNotifiableEventResolver(
         }
         when (val content = this.content) {
             is NotificationContent.MessageLike.RoomMessage -> {
+                // Omnia: kept on the phone, so it can still be read if its sender deletes it (OmniaKeptMessages). Its photo
+                // is downloaded too, except in hidden chats and Telegram groups and channels (too many).
+                if (content.senderId != userId) {
+                    val busyChat = !isDm && OmniaNetwork.ofUser(content.senderId) == OmniaNetwork.Telegram
+                    val fetchMedia = !busyChat && runCatching { !OmniaNotificationRules.load(client).isHidden(roomId) }.getOrDefault(false)
+                    omniaKeptMessages.keep(eventId, timestamp, content.messageType, fetchMedia)
+                }
                 val showMediaPreview = client.mediaPreviewService.getMediaPreviewValue().isPreviewEnabled(roomJoinRule)
                 val senderDisambiguatedDisplayName = getDisambiguatedDisplayName(content.senderId)
                 val imageMimeType = content.getImageMimetype()
@@ -199,7 +244,13 @@ class DefaultNotifiableEventResolver(
                     content = content,
                     senderDisambiguatedDisplayName = senderDisambiguatedDisplayName,
                     hasImageUri = imageUriString != null,
-                )
+                ).let { body ->
+                    // Omnia: a shared reel reads "<sender> sent you a reel", not its long link.
+                    reelNotificationBody(body, senderDisambiguatedDisplayName) { name ->
+                        stringProvider.getString(OmniaR.string.omnia_notification_sent_reel, name)
+                    }
+                }
+                val omniaDm = isDm || OmniaNetwork.ofUser(content.senderId) != null && (isDirect || roomDisplayName == senderDisambiguatedDisplayName)
                 val notifiableMessageEvent = buildNotifiableMessageEvent(
                     sessionId = userId,
                     senderId = content.senderId,
@@ -213,8 +264,10 @@ class DefaultNotifiableEventResolver(
                     imageUriString = imageUriString,
                     imageMimeType = imageMimeType.takeIf { imageUriString != null },
                     roomName = roomDisplayName,
-                    roomIsDm = isDm,
-                    roomAvatarPath = roomAvatarUrl,
+                    // Omnia: a bridged DM has the bridge bot in it too, so the SDK doesn't count it as a DM and the
+                    // notification was drawn as a group ("Andy: ..." under "Andy"). It's one when it's marked direct or named after its sender.
+                    roomIsDm = omniaDm,
+                    roomAvatarPath = roomAvatarUrl ?: senderAvatarUrl.takeIf { omniaDm },
                     senderAvatarPath = senderAvatarUrl,
                     hasMentionOrReply = hasMention,
                 )
@@ -302,8 +355,14 @@ class DefaultNotifiableEventResolver(
                 ResolvedPushEvent.Event(notifiableEventMessage)
             }
             is NotificationContent.MessageLike.ReactionContent -> {
-                Timber.tag(loggerTag.value).d("Ignoring notification for reaction")
-                throw NotificationResolverException.EventFilteredOut
+                // Omnia: a reaction to one of your messages notifies, like Messenger and Instagram (omnia-server's
+                // push rule only sends those; any other is still filtered out).
+                omniaReactionEvent(userId, content.relatedEventId)
+                    ?.let { ResolvedPushEvent.Event(it) }
+                    ?: run {
+                        Timber.tag(loggerTag.value).d("Ignoring notification for reaction")
+                        throw NotificationResolverException.EventFilteredOut
+                    }
             }
             NotificationContent.MessageLike.RoomEncrypted -> {
                 Timber.tag(loggerTag.value).w("Notification with encrypted content -> fallback")

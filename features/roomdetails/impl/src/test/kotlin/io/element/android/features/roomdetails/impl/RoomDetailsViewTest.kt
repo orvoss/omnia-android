@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import io.element.android.features.roomdetails.impl.members.aRoomMember
@@ -27,6 +28,7 @@ import io.element.android.libraries.matrix.api.room.RoomNotificationMode
 import io.element.android.libraries.matrix.test.A_USER_ID
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.ui.strings.CommonStrings
+import io.element.android.tests.testutils.EnsureCalledOnce
 import io.element.android.tests.testutils.EnsureCalledOnceWithTwoParams
 import io.element.android.tests.testutils.EnsureNeverCalled
 import io.element.android.tests.testutils.EnsureNeverCalledWithParam
@@ -39,6 +41,7 @@ import io.element.android.tests.testutils.pressBack
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Test
 import org.robolectric.annotation.Config
+import io.element.android.libraries.omnia.R as OmniaR
 
 class RoomDetailsViewTest : RobolectricTest() {
     @Test
@@ -279,8 +282,31 @@ class RoomDetailsViewTest : RobolectricTest() {
                 eventSink = eventsRecorder,
             ),
         )
-        clickOn(CommonStrings.common_favourite)
+        // Omnia: the chat list's "Pin"
+        clickOn(OmniaR.string.omnia_chat_info_pin)
         eventsRecorder.assertSingle(RoomDetailsEvent.SetFavorite(true))
+    }
+
+    @Config(qualifiers = "h1500dp")
+    @Test
+    fun `omnia - leaving a bridged chat asks first and says it stays on the network`() = runAndroidComposeUiTest {
+        val eventsRecorder = EventsRecorder<RoomDetailsEvent>()
+        setRoomDetailView(state = aOmniaDmDetailsState().copy(eventSink = eventsRecorder))
+        clickOn(R.string.screen_room_details_leave_room_title)
+        onNodeWithText(activity!!.getString(OmniaR.string.omnia_chat_info_leave_body, "WhatsApp")).assertExists()
+        eventsRecorder.assertEmpty()
+        clickOn(CommonStrings.action_leave)
+        eventsRecorder.assertSingle(RoomDetailsEvent.LeaveRoom(needsConfirmation = false))
+    }
+
+    @Config(qualifiers = "h1024dp")
+    @Test
+    fun `omnia - search and the chat's own subtitle are shown`() = runAndroidComposeUiTest {
+        val callback = EnsureCalledOnce()
+        setRoomDetailView(state = aOmniaDmDetailsState(), onSearchClick = callback)
+        onNodeWithText("WhatsApp · +61400123456").assertExists()
+        clickOn(OmniaR.string.omnia_chat_info_search)
+        callback.assertSuccess()
     }
 
     @Config(qualifiers = "h1500dp")
@@ -381,6 +407,7 @@ private fun AndroidComposeUiTest<ComponentActivity>.setRoomDetailView(
     onSecurityAndPrivacyClick: () -> Unit = EnsureNeverCalled(),
     onProfileClick: (UserId) -> Unit = EnsureNeverCalledWithParam(),
     onReportRoomClick: () -> Unit = EnsureNeverCalled(),
+    onSearchClick: () -> Unit = EnsureNeverCalled(),
 ) {
     setContent {
         RoomDetailsView(
@@ -401,6 +428,7 @@ private fun AndroidComposeUiTest<ComponentActivity>.setRoomDetailView(
             onSecurityAndPrivacyClick = onSecurityAndPrivacyClick,
             onProfileClick = onProfileClick,
             onReportRoomClick = onReportRoomClick,
+            onSearchClick = onSearchClick,
             leaveRoomView = {},
         )
     }

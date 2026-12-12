@@ -16,6 +16,7 @@ import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.matrix.api.MatrixClientProvider
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.roomlist.RoomSummary
+import io.element.android.libraries.omnia.OmniaEncryptedReactionWatcher
 import io.element.android.libraries.push.impl.db.PushRequest
 import io.element.android.libraries.push.impl.history.PushHistoryService
 import io.element.android.services.appnavstate.api.AppForegroundStateService
@@ -45,6 +46,8 @@ class DefaultSyncOnNotifiableEvent(
     private val dispatchers: CoroutineDispatchers,
     private val pushHistoryService: PushHistoryService,
     private val opportunisticSyncTracker: OpportunisticSyncTracker,
+    // Omnia: also inspect decrypted synced reactions in encrypted rooms during background syncs.
+    private val omniaEncryptedReactionWatcher: OmniaEncryptedReactionWatcher,
 ) : SyncOnNotifiableEvent {
     override suspend operator fun invoke(requests: List<PushRequest>) = withContext(dispatchers.io) {
         if (!featureFlagService.isFeatureEnabled(FeatureFlags.SyncOnPush)) {
@@ -81,6 +84,7 @@ class DefaultSyncOnNotifiableEvent(
      */
     private suspend fun syncUsingSession(sessionId: SessionId, requests: List<PushRequest>): Boolean = withTimeoutOrNull(SYNC_TIMEOUT) {
         val client = matrixClientProvider.getOrRestore(sessionId).getOrNull() ?: return@withTimeoutOrNull false
+        omniaEncryptedReactionWatcher.watch(client)
 
         val roomListSummariesFlow = client.roomListService.allRooms.summaries
         val currentRoomSummaries = roomListSummariesFlow.first { it.isNotEmpty() }

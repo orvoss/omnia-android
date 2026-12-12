@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -114,6 +115,9 @@ fun HorizontalFloatingToolbarItem(
     modifier: Modifier = Modifier,
     counter: Int? = null,
     forceRenderingTooltip: Boolean = false,
+    // Omnia: narrower and shorter items fit Omnia's extra buttons in a smaller bar.
+    minWidth: Dp = 56.dp,
+    height: Dp = Dp.Unspecified,
 ) {
     TooltipBox(
         positionProvider =
@@ -149,7 +153,7 @@ fun HorizontalFloatingToolbarItem(
             }
         ) {
             IconButton(
-                modifier = Modifier.widthIn(min = 56.dp),
+                modifier = Modifier.widthIn(min = minWidth).then(if (height != Dp.Unspecified) Modifier.height(height) else Modifier),
                 colors = colors,
                 onClick = onClick,
             ) {

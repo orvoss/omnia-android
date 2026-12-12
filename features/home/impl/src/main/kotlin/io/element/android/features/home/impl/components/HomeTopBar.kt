@@ -58,6 +58,12 @@ import io.element.android.features.home.impl.R
 import io.element.android.features.home.impl.filters.RoomListFiltersState
 import io.element.android.features.home.impl.filters.RoomListFiltersView
 import io.element.android.features.home.impl.filters.aRoomListFiltersState
+import io.element.android.features.home.impl.omnia.OmniaComposeButton
+import io.element.android.features.home.impl.omnia.OmniaHealthButton
+import io.element.android.features.home.impl.omnia.OmniaHomeMenu
+import io.element.android.features.home.impl.omnia.OmniaProfileMenu
+import io.element.android.features.home.impl.omnia.OmniaSearchPill
+import io.element.android.features.home.impl.omnia.OmniaTitleMenu
 import io.element.android.features.home.impl.spacefilters.SpaceFiltersEvent
 import io.element.android.features.home.impl.spacefilters.SpaceFiltersState
 import io.element.android.features.home.impl.spacefilters.aSelectedSpaceFiltersState
@@ -86,6 +92,7 @@ import io.element.android.libraries.matrix.ui.components.aMatrixUser
 import io.element.android.libraries.matrix.ui.components.aMatrixUserList
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 import io.element.android.libraries.matrix.ui.model.toEmojiText
+import io.element.android.libraries.omnia.omniaCleanLayout
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -93,6 +100,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.filter
+import io.element.android.libraries.omnia.R as OmniaR
 
 @Composable
 fun HomeTopBar(
@@ -110,13 +118,22 @@ fun HomeTopBar(
     filtersState: RoomListFiltersState,
     spaceFiltersState: SpaceFiltersState,
     modifier: Modifier = Modifier,
+    // Omnia: the chat list's title, like Beeper's "Inbox" (or Archive, Hidden).
+    omniaTitle: String? = null,
+    // Omnia: opens the Accounts sheet (networks and their bridges).
+    onOmniaAccountsClick: (() -> Unit)? = null,
+    // Omnia: Beeper's top bar on the chat list: no gradient or avatar, "Inbox ⌄" opens a menu, compose on the right
+    // (search and filters are on the bottom bar).
+    omniaMenu: OmniaHomeMenu? = null,
 ) {
+    val omniaBar = omniaMenu != null && selectedNavigationItem == HomeNavigationBarItem.Chats &&
+        spaceFiltersState !is SpaceFiltersState.Selected
     val contentPadding = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
     Column(modifier) {
         TopAppBar(
             modifier = Modifier
                 .backgroundVerticalGradient(
-                    isVisible = !areSearchResultsDisplayed,
+                    isVisible = !areSearchResultsDisplayed && !omniaBar,
                 )
                 .statusBarsPadding()
                 .padding(contentPadding),
@@ -131,19 +148,21 @@ fun HomeTopBar(
                             is SpaceFiltersState.Selected -> spaceFiltersState.selectedFilter.spaceRoom.displayName
                             SpaceFiltersState.Disabled,
                             is SpaceFiltersState.Unselected,
-                            is SpaceFiltersState.Selecting -> stringResource(selectedNavigationItem.labelRes)
+                            is SpaceFiltersState.Selecting -> omniaTitle ?: stringResource(selectedNavigationItem.labelRes)
                         }
                     }
                     HomeNavigationBarItem.Spaces -> null
                 }
-                if (displayTitle != null) {
+                if (omniaBar && displayTitle != null && omniaMenu != null) {
+                    OmniaTitleMenu(title = displayTitle, menu = omniaMenu)
+                } else if (displayTitle != null) {
                     val style = when (spaceFiltersState) {
                         // Space name
                         is SpaceFiltersState.Selected -> ElementTheme.typography.fontHeadingSmMedium
-                        // "Chats"
+                        // "Chats" (Omnia: Inbox/Archive/Hidden at Beeper's smaller size, not Element's large bold title)
                         SpaceFiltersState.Disabled,
                         is SpaceFiltersState.Unselected,
-                        is SpaceFiltersState.Selecting -> ElementTheme.typography.fontHeadingLgBold
+                        is SpaceFiltersState.Selecting -> ElementTheme.typography.fontHeadingMdBold
                     }
                     AdaptativeTitle(
                         title = displayTitle,
@@ -153,15 +172,27 @@ fun HomeTopBar(
                 }
             },
             navigationIcon = {
-                NavigationIcon(
+                if (!omniaBar) {
+                    NavigationIcon(
                     currentUserAndNeighbors = currentUserAndNeighbors,
                     showAvatarIndicator = showAvatarIndicator,
                     onAccountSwitch = onAccountSwitch,
                     onClick = onOpenSettings,
                 )
+                }
             },
             actions = {
-                if (selectedNavigationItem == HomeNavigationBarItem.Chats) {
+                // Omnia
+                if (omniaBar && omniaMenu != null) {
+                    OmniaHealthButton(health = omniaMenu.health, onClick = omniaMenu.onAccounts)
+                    OmniaComposeButton(onClick = omniaMenu.onCompose)
+                    OmniaProfileMenu(user = currentUserAndNeighbors.firstOrNull(), showIndicator = showAvatarIndicator, menu = omniaMenu)
+                } else if (onOmniaAccountsClick != null && selectedNavigationItem == HomeNavigationBarItem.Chats) {
+                    IconButton(onClick = onOmniaAccountsClick) {
+                        Icon(imageVector = CompoundIcons.Link(), contentDescription = stringResource(OmniaR.string.omnia_accounts))
+                    }
+                }
+                if (selectedNavigationItem == HomeNavigationBarItem.Chats && !omniaBar) {
                     RoomListMenuItems(
                         onToggleSearch = onToggleSearch,
                         onMenuActionClick = onMenuActionClick,
@@ -176,14 +207,39 @@ fun HomeTopBar(
             // 4dp extra padding using left insets
             windowInsets = WindowInsets(left = 4.dp),
         )
-        if (displayFilters) {
+        // Omnia: the clean layout's search field (search and filters left the bottom bar). It slides away with the
+        // filters row as the list scrolls down and comes back on scrolling up (the UI hill climb jury, 4 of 5: search
+        // field, top bar and labelled bottom bar were too much chrome together).
+        val omniaSearchPill = omniaBar && omniaMenu != null && !areSearchResultsDisplayed && omniaCleanLayout()
+        val collapsible = displayFilters || omniaSearchPill
+        // The collapsing rows set how far the bar collapses. Without them, the limit stayed unbounded and the scroll
+        // behaviour swallowed every scroll down the chat list.
+        LaunchedEffect(collapsible) {
+            if (!collapsible) {
+                scrollBehavior.state.heightOffsetLimit = 0f
+                scrollBehavior.state.heightOffset = 0f
+            }
+        }
+        if (collapsible) {
             TopAppBarScrollBehaviorLayout(scrollBehavior = scrollBehavior) {
-                RoomListFiltersView(
-                    state = filtersState,
-                    modifier = Modifier
-                        .padding(bottom = 16.dp)
-                        .padding(contentPadding)
-                )
+                Column {
+                    if (omniaSearchPill && omniaMenu != null) {
+                        OmniaSearchPill(
+                            filtersShown = omniaMenu.filtersShown,
+                            onSearchClick = onToggleSearch,
+                            onFilterClick = omniaMenu.onToggleFilters,
+                            modifier = Modifier.padding(contentPadding),
+                        )
+                    }
+                    if (displayFilters) {
+                        RoomListFiltersView(
+                            state = filtersState,
+                            modifier = Modifier
+                                .padding(bottom = 16.dp)
+                                .padding(contentPadding)
+                        )
+                    }
+                }
             }
         }
     }

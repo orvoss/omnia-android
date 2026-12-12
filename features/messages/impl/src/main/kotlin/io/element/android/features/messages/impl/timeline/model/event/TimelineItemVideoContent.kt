@@ -10,6 +10,7 @@ package io.element.android.features.messages.impl.timeline.model.event
 
 import io.element.android.libraries.htmlrenderer.api.DocumentNode
 import io.element.android.libraries.matrix.api.media.MediaSource
+import io.element.android.libraries.omnia.isOnlyReelLink
 import kotlin.time.Duration
 
 data class TimelineItemVideoContent(
@@ -35,5 +36,6 @@ data class TimelineItemVideoContent(
 ) : TimelineItemEventContentWithAttachment {
     override val type: String = "TimelineItemImageContent"
 
-    val showCaption = caption != null
+    // Omnia: a reel's preview shows no caption when it's only the reel's link.
+    val showCaption = caption != null && !isOnlyReelLink(caption)
 }

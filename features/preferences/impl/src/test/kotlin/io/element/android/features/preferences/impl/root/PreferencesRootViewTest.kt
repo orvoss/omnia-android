@@ -36,8 +36,10 @@ import io.element.android.tests.testutils.ensureCalledOnce
 import io.element.android.tests.testutils.ensureCalledOnceWithParam
 import io.element.android.tests.testutils.pressBack
 import io.element.android.tests.testutils.robolectric.RobolectricTest
+import io.element.android.tests.testutils.scrollToAndClickOn
 import kotlinx.collections.immutable.toImmutableList
 import org.junit.Test
+import io.element.android.libraries.omnia.R as OmniaR
 
 class PreferencesRootViewTest : RobolectricTest() {
     @Test
@@ -181,7 +183,8 @@ class PreferencesRootViewTest : RobolectricTest() {
                 ),
                 onAddAccountClick = callback,
             )
-            clickOn(CommonStrings.common_add_another_account)
+            // Omnia: below the fold under omnia's taller profile header.
+            scrollToAndClickOn(CommonStrings.common_add_another_account)
         }
     }
 
@@ -264,7 +267,7 @@ class PreferencesRootViewTest : RobolectricTest() {
                 ),
                 onOpenMediaSettings = callback,
             )
-            val text = activity!!.getString(CommonStrings.common_media_upload_quality)
+            val text = activity!!.getString(OmniaR.string.omnia_settings_media_title)
             onNode(hasText(text) and hasClickAction()).performScrollTo().performClick()
         }
     }
@@ -279,7 +282,7 @@ class PreferencesRootViewTest : RobolectricTest() {
                 ),
                 onOpenLockScreenSettings = callback,
             )
-            val text = activity!!.getString(CommonStrings.common_screen_lock)
+            val text = activity!!.getString(OmniaR.string.omnia_settings_screen_lock_title)
             onNode(hasText(text) and hasClickAction()).performScrollTo().performClick()
         }
     }
@@ -294,7 +297,7 @@ class PreferencesRootViewTest : RobolectricTest() {
                 ),
                 onOpenLocationSettings = callback,
             )
-            val text = activity!!.getString(CommonStrings.common_location_sharing)
+            val text = activity!!.getString(OmniaR.string.omnia_settings_location_title)
             onNode(hasText(text) and hasClickAction()).performScrollTo().performClick()
         }
     }
@@ -381,7 +384,7 @@ class PreferencesRootViewTest : RobolectricTest() {
                 ),
                 onOpenDeveloperSettings = callback,
             )
-            val text = activity!!.getString(CommonStrings.common_developer_options)
+            val text = activity!!.getString(OmniaR.string.omnia_settings_developer_options_title)
             onNode(hasText(text) and hasClickAction()).performScrollTo().performClick()
         }
     }
@@ -395,7 +398,7 @@ class PreferencesRootViewTest : RobolectricTest() {
                 eventSink = eventsRecorder,
             ),
         )
-        onNodeWithText(activity!!.getString(CommonStrings.common_developer_options)).assertDoesNotExist()
+        onNodeWithText(activity!!.getString(OmniaR.string.omnia_settings_developer_options_title)).assertDoesNotExist()
     }
 
     @Test

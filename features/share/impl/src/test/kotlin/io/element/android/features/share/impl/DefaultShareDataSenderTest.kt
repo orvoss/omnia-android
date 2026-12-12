@@ -13,12 +13,16 @@ import io.element.android.features.share.api.OnSharedData
 import io.element.android.features.share.api.ShareIntentData
 import io.element.android.features.share.api.UriToShare
 import io.element.android.libraries.core.mimetype.MimeTypes
+import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.test.A_MESSAGE
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.timeline.FakeTimeline
+import io.element.android.libraries.mediaupload.api.MediaOptimizationConfig
 import io.element.android.libraries.mediaupload.api.MediaOptimizationConfigProviderFactory
+import io.element.android.libraries.mediaupload.api.MediaSender
 import io.element.android.libraries.mediaupload.api.MediaSenderRoomFactory
 import io.element.android.libraries.mediaupload.test.FakeMediaOptimizationConfigProvider
 import io.element.android.libraries.mediaupload.test.FakeMediaSender
@@ -101,6 +105,72 @@ class DefaultShareDataSenderTest : RobolectricTest() {
             roomIds = listOf(A_ROOM_ID),
         )
         assertThat(result.isFailure).isTrue()
+    }
+
+    @Test
+    fun `send text destroys non-active room and preserves active room`() = runTest {
+        var nonActiveDestroyed = 0
+        val nonActiveRoom = object : JoinedRoom by FakeJoinedRoom(
+            liveTimeline = FakeTimeline().apply { sendMessageLambda = { _, _, _, _, _ -> Result.success(Unit) } },
+        ) {
+            override fun destroy() {
+                nonActiveDestroyed++
+            }
+        }
+        val matrixClient = FakeMatrixClient().apply {
+            givenGetRoomResult(A_ROOM_ID, nonActiveRoom)
+        }
+        val sender = createDefaultShareDataSender()
+        assertThat(sender.send(matrixClient, ShareIntentData.PlainText(A_MESSAGE), listOf(A_ROOM_ID)).isSuccess).isTrue()
+        assertThat(nonActiveDestroyed).isEqualTo(1)
+
+        var activeDestroyed = 0
+        val activeRoom = object : JoinedRoom by FakeJoinedRoom(
+            liveTimeline = FakeTimeline().apply { sendMessageLambda = { _, _, _, _, _ -> Result.success(Unit) } },
+        ) {
+            override fun destroy() {
+                activeDestroyed++
+            }
+        }
+        val activeRoomsHolder = DefaultActiveRoomsHolder().apply { addRoom(activeRoom) }
+        val activeSender = createDefaultShareDataSender(activeRoomsHolder = activeRoomsHolder)
+        assertThat(activeSender.send(matrixClient, ShareIntentData.PlainText(A_MESSAGE), listOf(A_ROOM_ID)).isSuccess).isTrue()
+        assertThat(activeDestroyed).isEqualTo(0)
+    }
+
+    @Test
+    fun `send multiple uris attaches caption only to the last file`() = runTest {
+        val captions = mutableListOf<String?>()
+        val mediaSender = object : MediaSender by FakeMediaSender() {
+            override suspend fun sendMedia(
+                uri: Uri,
+                mimeType: String,
+                caption: String?,
+                formattedCaption: String?,
+                inReplyToEventId: EventId?,
+                mediaOptimizationConfig: MediaOptimizationConfig,
+            ): Result<Unit> {
+                captions += caption
+                return Result.success(Unit)
+            }
+        }
+        val matrixClient = FakeMatrixClient().apply {
+            givenGetRoomResult(A_ROOM_ID, FakeJoinedRoom(liveTimeline = FakeTimeline()))
+        }
+        val sender = createDefaultShareDataSender(mediaSenderRoomFactory = { _, _ -> mediaSender })
+        val result = sender.send(
+            client = matrixClient,
+            shareIntentData = ShareIntentData.Uris(
+                text = A_MESSAGE,
+                uris = listOf(
+                    UriToShare(Uri.parse("content://one.jpg"), MimeTypes.Jpeg),
+                    UriToShare(Uri.parse("content://two.jpg"), MimeTypes.Jpeg),
+                ),
+            ),
+            roomIds = listOf(A_ROOM_ID),
+        )
+        assertThat(result.isSuccess).isTrue()
+        assertThat(captions).containsExactly(null, A_MESSAGE).inOrder()
     }
 }
 

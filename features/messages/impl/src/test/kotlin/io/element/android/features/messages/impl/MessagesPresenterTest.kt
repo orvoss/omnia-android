@@ -24,6 +24,7 @@ import io.element.android.features.messages.impl.link.aLinkState
 import io.element.android.features.messages.impl.messagecomposer.MessageComposerEvent
 import io.element.android.features.messages.impl.messagecomposer.MessageComposerState
 import io.element.android.features.messages.impl.messagecomposer.aMessageComposerState
+import io.element.android.features.messages.impl.omnia.OmniaMessagesPresenter
 import io.element.android.features.messages.impl.pinned.banner.PinnedMessagesBannerState
 import io.element.android.features.messages.impl.pinned.banner.aLoadedPinnedMessagesBannerState
 import io.element.android.features.messages.impl.threads.list.aThreadListItem
@@ -63,6 +64,7 @@ import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.core.toThreadId
@@ -93,6 +95,7 @@ import io.element.android.libraries.matrix.test.A_THREAD_ID
 import io.element.android.libraries.matrix.test.A_TRANSACTION_ID
 import io.element.android.libraries.matrix.test.A_USER_ID
 import io.element.android.libraries.matrix.test.A_USER_ID_2
+import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.core.aBuildMeta
 import io.element.android.libraries.matrix.test.encryption.FakeEncryptionService
 import io.element.android.libraries.matrix.test.permalink.FakePermalinkParser
@@ -105,6 +108,20 @@ import io.element.android.libraries.matrix.test.room.threads.FakeThreadsListServ
 import io.element.android.libraries.matrix.test.timeline.FakeTimeline
 import io.element.android.libraries.matrix.test.timeline.aTimelineItemDebugInfo
 import io.element.android.libraries.matrix.ui.messages.reply.InReplyToDetails
+import io.element.android.libraries.omnia.DefaultOmniaChatSearchLauncher
+import io.element.android.libraries.omnia.OmniaBridgeLogins
+import io.element.android.libraries.omnia.OmniaChatFeaturesProvider
+import io.element.android.libraries.omnia.OmniaChatThemes
+import io.element.android.libraries.omnia.OmniaLinkPreviews
+import io.element.android.libraries.omnia.OmniaMessageScheduler
+import io.element.android.libraries.omnia.OmniaReportedAds
+import io.element.android.libraries.omnia.OmniaScheduledMessage
+import io.element.android.libraries.omnia.OmniaServerSearch
+import io.element.android.libraries.omnia.OmniaTelegramExtras
+import io.element.android.libraries.omnia.OmniaTelegramReactions
+import io.element.android.libraries.omnia.OmniaTranslated
+import io.element.android.libraries.omnia.OmniaTranslationEngine
+import io.element.android.libraries.omnia.OmniaTranslations
 import io.element.android.libraries.textcomposer.model.MessageComposerMode
 import io.element.android.libraries.textcomposer.model.TextEditorState
 import io.element.android.libraries.textcomposer.model.aTextEditorStateMarkdown
@@ -1645,6 +1662,55 @@ class MessagesPresenterTest {
             markAsFullyRead = markAsFullyRead,
             liveLocationShareManager = liveLocationShareManager,
             sessionCoroutineScope = backgroundScope,
+            omnia = OmniaMessagesPresenter(
+                messageScheduler = object : OmniaMessageScheduler {
+                    override val scheduled = MutableStateFlow(emptyList<OmniaScheduledMessage>())
+                    override fun schedule(sessionId: SessionId, roomId: RoomId, body: String, at: Long, replyTo: EventId?) = Unit
+                    override fun cancel(id: String) = Unit
+                },
+                translations = object : OmniaTranslations {
+                    override val translatedRooms = MutableStateFlow(emptySet<String>())
+                    override val lastEngine = MutableStateFlow<OmniaTranslationEngine?>(null)
+                    override var geminiKey: String? = null
+                    override val targetLanguage = "en"
+                    override fun setRoomTranslated(roomId: String, translated: Boolean) = Unit
+                    override suspend fun detectLanguage(texts: List<String>): String? = null
+                    override suspend fun translate(texts: List<String>, target: String): List<OmniaTranslated?> = texts.map { null }
+                    override fun cachedTranslation(text: String): String? = null
+                    override fun outgoingLanguage(roomId: String): String? = null
+                    override fun setOutgoingLanguage(roomId: String, language: String?) = Unit
+                },
+                chatFeatures = OmniaChatFeaturesProvider.None,
+                telegramReactions = OmniaTelegramReactions.None,
+                serverSearch = OmniaServerSearch.None,
+                chatSearchLauncher = DefaultOmniaChatSearchLauncher(),
+                client = FakeMatrixClient(),
+                telegramExtras = OmniaTelegramExtras.None,
+                bridgeLogins = OmniaBridgeLogins.None,
+                linkPreviews = OmniaLinkPreviews.None,
+                reportedAds = OmniaReportedAds(FakeMatrixClient(), backgroundScope),
+                snackbarDispatcher = SnackbarDispatcher(),
+                chatThemes = OmniaChatThemes(FakeMatrixClient(), backgroundScope),
+                contacts = io.element.android.libraries.omnia.OmniaContacts(
+                    FakeMatrixClient(getAccountDataLambda = { Result.success(null) }),
+                    backgroundScope,
+                ),
+                mergedChats = io.element.android.libraries.omnia.OmniaMergedChats(
+                    FakeMatrixClient(getAccountDataLambda = { Result.success(null) }),
+                    backgroundScope,
+                ),
+                roomIndex = io.element.android.libraries.omnia.OmniaRoomIndex.None,
+                hidden = io.element.android.libraries.omnia.OmniaHidden(
+                    FakeMatrixClient(getAccountDataLambda = { Result.success(null) }),
+                    backgroundScope,
+                ),
+                folders = io.element.android.libraries.omnia.OmniaFolders(
+                    FakeMatrixClient(getAccountDataLambda = { Result.success(null) }),
+                    backgroundScope,
+                ),
+                sessionCoroutineScope = backgroundScope,
+                coroutineDispatchers = coroutineDispatchers,
+            ),
         )
     }
 }

@@ -17,8 +17,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewParameter
@@ -27,23 +32,21 @@ import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.preferences.impl.R
 import io.element.android.features.preferences.impl.account.PreferencesAccountView
-import io.element.android.features.preferences.impl.user.UserPreferences
+import io.element.android.features.preferences.impl.user.OmniaProfileHero
 import io.element.android.features.preferences.impl.userstatus.UserStatusState
 import io.element.android.features.preferences.impl.userstatus.UserStatusView
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.coverage.ExcludeFromCoverage
 import io.element.android.libraries.designsystem.components.async.AsyncActionIndicator
 import io.element.android.libraries.designsystem.components.async.AsyncIndicator
-import io.element.android.libraries.designsystem.components.list.ListItemContent
-import io.element.android.libraries.designsystem.components.preferences.PreferenceCategory
-import io.element.android.libraries.designsystem.components.preferences.PreferenceDropdown
 import io.element.android.libraries.designsystem.components.preferences.PreferencePage
 import io.element.android.libraries.designsystem.preview.ElementPreviewDark
 import io.element.android.libraries.designsystem.preview.ElementPreviewLight
 import io.element.android.libraries.designsystem.preview.PreviewWithLargeHeight
+import io.element.android.libraries.designsystem.theme.OmniaAppearance
+import io.element.android.libraries.designsystem.theme.OmniaMode
 import io.element.android.libraries.designsystem.theme.components.HorizontalDivider
-import io.element.android.libraries.designsystem.theme.components.IconSource
-import io.element.android.libraries.designsystem.theme.components.ListItem
+import io.element.android.libraries.designsystem.theme.components.Switch
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.utils.CommonDrawables
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarHost
@@ -53,9 +56,23 @@ import io.element.android.libraries.emoji.api.picker.NoOpEmojiPickerRenderer
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.ui.components.switchaccount.AccountSwitchSection
+import io.element.android.libraries.omnia.OmniaAdBlockingDialog
+import io.element.android.libraries.omnia.OmniaAppearanceDialog
+import io.element.android.libraries.omnia.OmniaCallRelayItem
+import io.element.android.libraries.omnia.OmniaClipboardRelayItem
+import io.element.android.libraries.omnia.OmniaDeliveryCheckItem
+import io.element.android.libraries.omnia.OmniaGeminiKeyDialog
+import io.element.android.libraries.omnia.OmniaGifKeyDialog
+import io.element.android.libraries.omnia.OmniaModeOption
+import io.element.android.libraries.omnia.OmniaNavBarScrim
+import io.element.android.libraries.omnia.OmniaSettingsGroup
+import io.element.android.libraries.omnia.OmniaSettingsRow
+import io.element.android.libraries.omnia.OmniaSettingsStyle
+import io.element.android.libraries.omnia.summary
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
 import io.element.android.libraries.ui.strings.CommonStrings
+import io.element.android.libraries.omnia.R as OmniaR
 
 @Composable
 fun PreferencesRootView(
@@ -92,7 +109,8 @@ fun PreferencesRootView(
             title = stringResource(id = CommonStrings.common_settings),
             snackbarHost = { SnackbarHost(snackbarHostState) }
         ) {
-            UserPreferences(
+            // Omnia: Telegram's centred profile header.
+            OmniaProfileHero(
                 modifier = Modifier
                     .testTag(TestTags.settingsUserProfile)
                     .clickable {
@@ -113,9 +131,16 @@ fun PreferencesRootView(
                     onSwitchToSession = onSwitchToSession,
                 )
             }
-            HorizontalDivider(
-                thickness = 8.dp,
-                color = ElementTheme.colors.bgSubtleSecondary,
+            // Omnia: Telegram's look (OmniaSettingsStyle): rounded cards with coloured icon tiles, no grey band or
+            // section titles. The settings people change (notifications, look, translation, ads...) first; Element's account,
+            // encryption and sign-out settings after them.
+            AppSettingsSection(
+                state = state,
+                onOpenNotificationSettings = onOpenNotificationSettings,
+                onOpenMessageTextSize = onOpenMessageTextSize,
+                onOpenLockScreenSettings = onOpenLockScreenSettings,
+                onOpenMediaSettings = onOpenMediaSettings,
+                onOpenLocationSettings = onOpenLocationSettings,
             )
             // Account settings section
             PreferencesAccountView(
@@ -128,14 +153,7 @@ fun PreferencesRootView(
                 onOpenNotificationSettings = onOpenNotificationSettings,
                 onSignOutClick = onSignOutClick,
                 onDeactivateClick = onDeactivateClick,
-            )
-            // 'App settings' section
-            AppSettingsSection(
-                state = state,
-                onOpenMessageTextSize = onOpenMessageTextSize,
-                onOpenLockScreenSettings = onOpenLockScreenSettings,
-                onOpenMediaSettings = onOpenMediaSettings,
-                onOpenLocationSettings = onOpenLocationSettings,
+                omniaShowNotifications = false,
             )
             // General section
             GeneralSection(
@@ -158,6 +176,8 @@ fun PreferencesRootView(
         state.userStatusState?.let {
             UserStatusUpdateIndicator(it.updateStatusAction)
         }
+        // Omnia: fade scrolling settings behind the bottom gesture bar.
+        OmniaNavBarScrim(modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -212,44 +232,159 @@ private fun ColumnScope.MultiAccountSection(
 @Composable
 private fun AppSettingsSection(
     state: PreferencesRootState,
+    onOpenNotificationSettings: () -> Unit,
     onOpenMessageTextSize: () -> Unit,
     onOpenLockScreenSettings: () -> Unit,
     onOpenLocationSettings: () -> Unit,
     onOpenMediaSettings: () -> Unit,
 ) {
-    PreferenceCategory(
-        title = stringResource(CommonStrings.common_app_settings),
-    ) {
-        PreferenceDropdown(
-            icon = CompoundIcons.DarkMode(),
-            dropDownIcon = CompoundIcons.ChevronUpDown(),
-            title = stringResource(id = CommonStrings.common_appearance),
-            selectedOption = state.theme,
-            options = state.availableThemeOptions,
-            onSelectOption = { themeOption ->
-                state.eventSink(PreferencesRootEvent.SetTheme(themeOption))
-            }
+    OmniaSettingsGroup {
+        // Omnia: moved here from the account section.
+        OmniaSettingsRow(
+            title = stringResource(id = R.string.screen_notification_settings_title),
+            summary = stringResource(OmniaR.string.omnia_settings_notifications_summary),
+            icon = CompoundIcons.Notifications(),
+            color = OmniaSettingsStyle.Red,
+            onClick = onOpenNotificationSettings,
         )
-        ListItem(
-            content = { Text(stringResource(id = R.string.screen_settings_message_text_size_title)) },
-            leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.TextFormatting())),
-            trailingContent = ListItemContent.Text(state.messageTextSize.toString()),
+        // Omnia: one Appearance row: light/dark and omnia's colours, theme and chat style, in one screen. Its summary is the mode.
+        var showOmniaAppearance by rememberSaveable { mutableStateOf(false) }
+        OmniaSettingsRow(
+            title = stringResource(id = CommonStrings.common_appearance),
+            summary = stringResource(OmniaR.string.omnia_settings_appearance_summary, state.theme.getText()),
+            icon = CompoundIcons.Theme(),
+            color = OmniaSettingsStyle.Indigo,
+            onClick = { showOmniaAppearance = true },
+        )
+        if (showOmniaAppearance) {
+            val context = LocalContext.current
+            OmniaAppearanceDialog(
+                onDismiss = { showOmniaAppearance = false },
+                syncedThemes = state.omniaSyncedThemes,
+                modeOptions = state.availableThemeOptions.map { option ->
+                    OmniaModeOption(
+                        label = option.getText(),
+                        selected = option == state.theme,
+                        onSelect = {
+                            state.eventSink(PreferencesRootEvent.SetTheme(option))
+                            // Omnia: light or dark is synced to the account's other devices.
+                            OmniaAppearance.save(context, OmniaAppearance.current.copy(mode = option.omniaMode()))
+                        },
+                    )
+                },
+            )
+        }
+        OmniaSettingsRow(
+            title = stringResource(id = R.string.screen_settings_message_text_size_title),
+            summary = state.messageTextSize.toString(),
+            icon = CompoundIcons.TextFormatting(),
+            color = OmniaSettingsStyle.Teal,
             onClick = onOpenMessageTextSize,
         )
-        ListItem(
-            content = { Text(stringResource(id = CommonStrings.common_media_upload_quality)) },
-            leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Image())),
+        // Omnia: translation's Gemini key (also in a translated chat's bar).
+        var showOmniaGeminiKey by rememberSaveable { mutableStateOf(false) }
+        OmniaSettingsRow(
+            title = stringResource(id = OmniaR.string.omnia_translate_settings_title),
+            summary = stringResource(
+                if (state.omniaHasGeminiKey) OmniaR.string.omnia_translate_settings_gemini_on else OmniaR.string.omnia_translate_settings_gemini_off
+            ),
+            icon = CompoundIcons.Translate(),
+            color = OmniaSettingsStyle.Blue,
+            onClick = { showOmniaGeminiKey = true },
+        )
+        if (showOmniaGeminiKey) {
+            OmniaGeminiKeyDialog(
+                hasKey = state.omniaHasGeminiKey,
+                test = state.omniaGeminiKeyTest,
+                onTest = { state.eventSink(PreferencesRootEvent.OmniaTestGeminiKey(it)) },
+                onSave = {
+                    state.eventSink(PreferencesRootEvent.OmniaSetGeminiKey(it))
+                    showOmniaGeminiKey = false
+                },
+                onDismiss = { showOmniaGeminiKey = false },
+            )
+        }
+        // Omnia: link preview cards under links in chats, on or off.
+        OmniaSettingsRow(
+            title = stringResource(id = OmniaR.string.omnia_link_previews_title),
+            summary = stringResource(OmniaR.string.omnia_link_previews_hint),
+            icon = CompoundIcons.Link(),
+            color = OmniaSettingsStyle.Teal,
+            trailing = {
+                Switch(
+                    checked = state.omniaLinkPreviews,
+                    onCheckedChange = { state.eventSink(PreferencesRootEvent.OmniaSetLinkPreviews(it)) },
+                )
+            },
+            onClick = { state.eventSink(PreferencesRootEvent.OmniaSetLinkPreviews(!state.omniaLinkPreviews)) },
+        )
+        // Omnia: the GIF picker's KLIPY key (the build's own key wins over a saved one).
+        var showOmniaGifKey by rememberSaveable { mutableStateOf(false) }
+        OmniaSettingsRow(
+            title = stringResource(id = OmniaR.string.omnia_gif_key_title),
+            summary = state.omniaGifKeyStatus.summary(),
+            icon = CompoundIcons.Key(),
+            color = OmniaSettingsStyle.Purple,
+            onClick = { showOmniaGifKey = true },
+        )
+        if (showOmniaGifKey) {
+            OmniaGifKeyDialog(
+                status = state.omniaGifKeyStatus,
+                hasSavedKey = state.omniaHasSavedGifKey,
+                onSave = {
+                    state.eventSink(PreferencesRootEvent.OmniaSetGifKey(it))
+                    showOmniaGifKey = false
+                },
+                onDismiss = { showOmniaGifKey = false },
+            )
+        }
+        // Omnia: ad blocking (posts marked as ads, the ads hidden lately, the ads reported).
+        var showOmniaAdBlocking by rememberSaveable { mutableStateOf(false) }
+        OmniaSettingsRow(
+            title = stringResource(id = OmniaR.string.omnia_ad_blocking_title),
+            summary = stringResource(OmniaR.string.omnia_settings_ad_blocking_summary),
+            icon = CompoundIcons.VisibilityOff(),
+            color = OmniaSettingsStyle.Pink,
+            onClick = { showOmniaAdBlocking = true },
+        )
+        if (showOmniaAdBlocking) {
+            OmniaAdBlockingDialog(
+                settings = state.omniaAdSettings,
+                recentlyHidden = state.omniaRecentlyHiddenAds,
+                onSetHideMarked = { state.eventSink(PreferencesRootEvent.OmniaSetHideMarkedAds(it)) },
+                onNotAnAd = { state.eventSink(PreferencesRootEvent.OmniaMarkNotAd(it.eventId)) },
+                onRemoveReported = { state.eventSink(PreferencesRootEvent.OmniaRemoveReportedAd(it)) },
+                onDismiss = { showOmniaAdBlocking = false },
+            )
+        }
+        // Omnia: the delivery check (the networks' apps' notifications against the bridges).
+        OmniaDeliveryCheckItem()
+        // Omnia: this phone's calls shown on the user's other devices.
+        OmniaCallRelayItem()
+        // Omnia: clipboard sync across the user's other devices via the same relay.
+        OmniaClipboardRelayItem()
+    }
+    OmniaSettingsGroup {
+        OmniaSettingsRow(
+            title = stringResource(id = OmniaR.string.omnia_settings_media_title),
+            summary = stringResource(OmniaR.string.omnia_settings_media_summary),
+            icon = CompoundIcons.Image(),
+            color = OmniaSettingsStyle.Purple,
             onClick = onOpenMediaSettings,
         )
-        ListItem(
-            content = { Text(stringResource(id = CommonStrings.common_screen_lock)) },
-            leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Lock())),
+        OmniaSettingsRow(
+            title = stringResource(id = OmniaR.string.omnia_settings_screen_lock_title),
+            summary = stringResource(OmniaR.string.omnia_settings_screen_lock_summary),
+            icon = CompoundIcons.Lock(),
+            color = OmniaSettingsStyle.Amber,
             onClick = onOpenLockScreenSettings,
         )
         if (state.showLocationSettings) {
-            ListItem(
-                content = { Text(stringResource(id = CommonStrings.common_location_sharing)) },
-                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.LocationPin())),
+            OmniaSettingsRow(
+                title = stringResource(id = OmniaR.string.omnia_settings_location_title),
+                summary = stringResource(OmniaR.string.omnia_settings_location_summary),
+                icon = CompoundIcons.LocationPin(),
+                color = OmniaSettingsStyle.DeepOrange,
                 onClick = onOpenLocationSettings,
             )
         }
@@ -264,34 +399,38 @@ private fun ColumnScope.GeneralSection(
     onOpenLabs: () -> Unit,
     onOpenDeveloperSettings: () -> Unit,
 ) {
-    HorizontalDivider(
-        thickness = 1.dp,
-        color = ElementTheme.colors.bgSubtleSecondary,
-    )
-    if (state.showAnalyticsSettings) {
-        ListItem(
-            content = { Text(stringResource(id = CommonStrings.common_analytics)) },
-            leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Chart())),
-            onClick = onOpenAnalytics,
+    OmniaSettingsGroup {
+        if (state.showAnalyticsSettings) {
+            OmniaSettingsRow(
+                title = stringResource(id = CommonStrings.common_analytics),
+                summary = stringResource(OmniaR.string.omnia_settings_analytics_summary),
+                icon = CompoundIcons.Chart(),
+                color = OmniaSettingsStyle.Blue,
+                onClick = onOpenAnalytics,
+            )
+        }
+        if (state.showLabsItem) {
+            OmniaSettingsRow(
+                title = stringResource(id = R.string.screen_labs_title),
+                summary = stringResource(OmniaR.string.omnia_settings_labs_summary),
+                icon = CompoundIcons.Labs(),
+                color = OmniaSettingsStyle.Purple,
+                onClick = onOpenLabs,
+            )
+        }
+        OmniaSettingsRow(
+            title = stringResource(id = CommonStrings.common_about),
+            summary = stringResource(OmniaR.string.omnia_settings_about_summary),
+            icon = CompoundIcons.Info(),
+            color = OmniaSettingsStyle.Teal,
+            onClick = onOpenAbout,
         )
-    }
-    if (state.showLabsItem) {
-        ListItem(
-            content = { Text(stringResource(id = R.string.screen_labs_title)) },
-            leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Labs())),
-            onClick = onOpenLabs,
-        )
-    }
-    ListItem(
-        content = { Text(stringResource(id = CommonStrings.common_about)) },
-        leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Info())),
-        onClick = onOpenAbout,
-    )
-    // Put developer settings at the end, so nothing bad happens if the user clicks 8 times to enable the entry
-    AnimatedVisibility(
-        visible = state.showDeveloperSettings,
-    ) {
-        DeveloperPreferencesView(onOpenDeveloperSettings)
+        // Put developer settings at the end, so nothing bad happens if the user clicks 8 times to enable the entry
+        AnimatedVisibility(
+            visible = state.showDeveloperSettings,
+        ) {
+            DeveloperPreferencesView(onOpenDeveloperSettings)
+        }
     }
 }
 
@@ -314,10 +453,11 @@ private fun ColumnScope.Footer(
 
 @Composable
 private fun DeveloperPreferencesView(onOpenDeveloperSettings: () -> Unit) {
-    ListItem(
-        content = { Text(stringResource(id = CommonStrings.common_developer_options)) },
-        leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Code())),
-        onClick = onOpenDeveloperSettings
+    OmniaSettingsRow(
+        title = stringResource(id = OmniaR.string.omnia_settings_developer_options_title),
+        icon = CompoundIcons.Code(),
+        color = OmniaSettingsStyle.Grey,
+        onClick = onOpenDeveloperSettings,
     )
 }
 
@@ -362,4 +502,10 @@ private fun ContentToPreview(state: PreferencesRootState) {
         onSignOutClick = {},
         onDeactivateClick = {},
     )
+}
+
+private fun ThemeOption.omniaMode(): String = when (this) {
+    ThemeOption.System -> OmniaMode.SYSTEM
+    ThemeOption.Light -> OmniaMode.LIGHT
+    ThemeOption.Dark, ThemeOption.Black -> OmniaMode.DARK
 }

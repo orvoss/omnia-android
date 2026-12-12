@@ -1,0 +1,18 @@
+# UI hill climb: the chat list, settled, with ${NAME} (the newest chat) at the top.
+appId: ${APP_ID}
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Inbox"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: ${NAME}
+    timeout: 30000
+- waitForAnimationToEnd
+# Element's backup banner comes back on every launch of the fresh test account; real accounts have dealt with it.
+- runFlow:
+    when:
+      visible: "Back up your chats"
+    commands:
+      - tapOn: "Close"
+      - waitForAnimationToEnd

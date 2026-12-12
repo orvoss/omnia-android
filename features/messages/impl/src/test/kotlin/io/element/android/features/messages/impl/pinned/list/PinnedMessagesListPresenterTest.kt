@@ -132,7 +132,8 @@ class PinnedMessagesListPresenterTest {
         presenter.test {
             skipItems(3)
             val filledState = awaitItem() as PinnedMessagesListState.Filled
-            assertThat(filledState.timelineItems).hasSize(1)
+            // Omnia: the message and the day divider omnia adds for it.
+            assertThat(filledState.timelineItems).hasSize(2)
             assertThat(filledState.loadedPinnedMessagesCount).isEqualTo(1)
             assertThat(filledState.userEventPermissions.canRedactOwn).isTrue()
             assertThat(filledState.userEventPermissions.canRedactOther).isTrue()

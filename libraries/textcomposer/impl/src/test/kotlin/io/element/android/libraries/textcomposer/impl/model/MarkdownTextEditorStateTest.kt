@@ -25,6 +25,7 @@ import io.element.android.libraries.matrix.test.room.aRoomMember
 import io.element.android.libraries.slashcommands.api.SlashCommandSuggestion
 import io.element.android.libraries.textcomposer.impl.mentions.aMentionSpanProvider
 import io.element.android.libraries.textcomposer.mentions.MentionSpan
+import io.element.android.libraries.textcomposer.mentions.MentionSpanFormatter
 import io.element.android.libraries.textcomposer.mentions.MentionType
 import io.element.android.libraries.textcomposer.mentions.ResolvedSuggestion
 import io.element.android.libraries.textcomposer.model.Suggestion
@@ -259,6 +260,19 @@ class MarkdownTextEditorStateTest : RobolectricTest() {
                 " and a room [#room:domain.org](https://matrix.to/#/#room:domain.org)"
         )
         assertThat(state.text.value().toString()).isEqualTo("Hello @ and everyone in @ and a room #room:domain.org")
+    }
+
+    @Test
+    fun `getMessageMarkdown - a user mention's text is the name its pill shows, escaped`() {
+        val state = aMarkdownTextEditorState(initialText = "", initialFocus = true)
+        val mention = MentionSpan(MentionType.User(UserId("@instagram_1:server.org"))).apply {
+            updateDisplayText(object : MentionSpanFormatter {
+                override fun formatDisplayText(mentionType: MentionType) = "@Ann [IG]_"
+            })
+        }
+        state.text.update(buildSpannedString { append("Hi "); inSpans(mention) { append("@") } }, needsDisplaying = false)
+        val markdown = state.getMessageMarkdown(FakePermalinkBuilder(permalinkForUserLambda = { Result.success("https://matrix.to/#/$it") }))
+        assertThat(markdown).isEqualTo("Hi [@Ann \\[IG\\]\\_](https://matrix.to/#/@instagram_1:server.org)")
     }
 
     @Test

@@ -17,6 +17,9 @@ class DefaultSessionEnterpriseService : SessionEnterpriseService {
     override suspend fun init() = Unit
     override suspend fun tweakMasUrl(url: String): String = url
     override suspend fun isElementCallAvailable(): Boolean = true
-    override suspend fun isEncryptionDisabledByHomeserver(): Boolean = false
+
+    // Omnia: new rooms and DMs are not encrypted. The bridges on omnia's own server read every message anyway, and an
+    // unencrypted room lets the server search it, send scheduled messages and filter pushes (omnia-server docs/PLAN.md).
+    override suspend fun isEncryptionDisabledByHomeserver(): Boolean = true
     override suspend fun arePublicRoomsDisabledByHomeserver(): Boolean = false
 }

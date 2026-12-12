@@ -37,6 +37,7 @@ import io.element.android.libraries.designsystem.theme.components.IconSource
 import io.element.android.libraries.designsystem.theme.components.ListItem
 import io.element.android.libraries.designsystem.theme.components.ModalBottomSheet
 import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.libraries.omnia.R as OmniaR
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,6 +47,12 @@ internal fun AttachmentsBottomSheet(
     onCreatePollClick: () -> Unit,
     enableTextFormatting: Boolean,
     modifier: Modifier = Modifier,
+    // Omnia: send later, like Beeper.
+    onSendLaterClick: (() -> Unit)? = null,
+    // Omnia: KLIPY GIF picker.
+    onPickGifClick: (() -> Unit)? = null,
+    // Omnia: hidden when the chat's network can't take polls.
+    showPoll: Boolean = true,
 ) {
     val localView = LocalView.current
     var isVisible by rememberSaveable { mutableStateOf(state.showAttachmentSourcePicker) }
@@ -85,6 +92,19 @@ internal fun AttachmentsBottomSheet(
                 enableTextFormatting = enableTextFormatting,
                 onSendLocationClick = onSendLocationClick,
                 onCreatePollClick = onCreatePollClick,
+                onSendLaterClick = onSendLaterClick?.let { onClick ->
+                    {
+                    isVisible = false
+                    onClick()
+                }
+                },
+                onPickGifClick = onPickGifClick?.let { onClick ->
+                    {
+                        isVisible = false
+                        onClick()
+                    }
+                },
+                showPoll = showPoll,
             )
         }
     }
@@ -96,6 +116,9 @@ private fun AttachmentSourcePickerMenu(
     onSendLocationClick: () -> Unit,
     onCreatePollClick: () -> Unit,
     enableTextFormatting: Boolean,
+    onSendLaterClick: (() -> Unit)? = null,
+    onPickGifClick: (() -> Unit)? = null,
+    showPoll: Boolean = true,
 ) {
     Column(
         modifier = Modifier
@@ -123,6 +146,13 @@ private fun AttachmentSourcePickerMenu(
             leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Attachment())),
             content = { Text(stringResource(R.string.screen_room_attachment_source_files)) },
         )
+        if (onPickGifClick != null) {
+            ListItem(
+                modifier = Modifier.clickable(onClick = onPickGifClick),
+                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Reaction())),
+                content = { Text(stringResource(OmniaR.string.omnia_gif)) },
+            )
+        }
         if (state.canShareLocation) {
             ListItem(
                 modifier = Modifier.clickable {
@@ -133,14 +163,23 @@ private fun AttachmentSourcePickerMenu(
                 content = { Text(stringResource(R.string.screen_room_attachment_source_location)) },
             )
         }
-        ListItem(
-            modifier = Modifier.clickable {
-                state.eventSink(MessageComposerEvent.PickAttachmentSource.Poll)
-                onCreatePollClick()
-            },
-            leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Polls())),
-            content = { Text(stringResource(R.string.screen_room_attachment_source_poll)) },
-        )
+        if (showPoll) {
+            ListItem(
+                modifier = Modifier.clickable {
+                    state.eventSink(MessageComposerEvent.PickAttachmentSource.Poll)
+                    onCreatePollClick()
+                },
+                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Polls())),
+                content = { Text(stringResource(R.string.screen_room_attachment_source_poll)) },
+            )
+        }
+        if (onSendLaterClick != null) {
+            ListItem(
+                modifier = Modifier.clickable(onClick = onSendLaterClick),
+                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Time())),
+                content = { Text(stringResource(OmniaR.string.omnia_send_later)) },
+            )
+        }
         if (enableTextFormatting) {
             ListItem(
                 modifier = Modifier.clickable { state.eventSink(MessageComposerEvent.ToggleTextFormatting(enabled = true)) },

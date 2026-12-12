@@ -11,6 +11,7 @@ package io.element.android.libraries.push.impl.notifications.factories
 import android.app.Notification
 import android.content.Context
 import android.os.Build
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.google.common.truth.Truth.assertThat
@@ -19,7 +20,9 @@ import io.element.android.features.enterprise.api.EnterpriseService
 import io.element.android.features.enterprise.test.FakeEnterpriseService
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
 import io.element.android.libraries.core.meta.BuildMeta
+import io.element.android.libraries.designsystem.utils.CommonDrawables
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.AN_EVENT_ID_2
 import io.element.android.libraries.matrix.test.A_COLOR_INT
@@ -30,6 +33,7 @@ import io.element.android.libraries.matrix.test.core.aBuildMeta
 import io.element.android.libraries.matrix.ui.components.aMatrixUser
 import io.element.android.libraries.matrixmedia.test.FakeImageLoader
 import io.element.android.libraries.matrixmedia.test.FakeInitialsAvatarBitmapGenerator
+import io.element.android.libraries.omnia.OmniaNetwork
 import io.element.android.libraries.push.api.notifications.NotificationBitmapLoader
 import io.element.android.libraries.push.impl.notifications.DefaultNotificationBitmapLoader
 import io.element.android.libraries.push.impl.notifications.NotificationActionIds
@@ -402,6 +406,25 @@ class DefaultNotificationCreatorTest : RobolectricTest() {
         assertThat(existingNotification.messageTexts()).containsExactly("test", "A caption").inOrder()
         val result = sut.createRoomNotification(events = listOf(event), existingNotification = existingNotification)
         assertThat(result.messageTexts()).containsExactly("test", "A caption").inOrder()
+    }
+
+    @Test
+    fun `a message from a person on another network has the network's icon, colour and name`() = runTest {
+        val sut = createNotificationCreator()
+        val result = sut.createRoomNotification(
+            events = listOf(aNotifiableMessageEvent(senderId = UserId("@telegram_123:example.com"))),
+        )
+        assertThat(result.smallIcon.resId).isEqualTo(OmniaNetwork.Telegram.notificationIcon)
+        assertThat(result.color).isEqualTo(OmniaNetwork.Telegram.color.toArgb())
+        assertThat(result.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)).isEqualTo("Telegram")
+    }
+
+    @Test
+    fun `a message from a person on Omnia has Omnia's icon and no network`() = runTest {
+        val sut = createNotificationCreator()
+        val result = sut.createRoomNotification(events = listOf(aNotifiableMessageEvent()))
+        assertThat(result.smallIcon.resId).isEqualTo(CommonDrawables.ic_notification)
+        assertThat(result.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)).isNull()
     }
 
     @Test

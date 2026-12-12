@@ -36,6 +36,9 @@ import io.element.android.features.messages.impl.crypto.identity.IdentityChangeS
 import io.element.android.features.messages.impl.link.LinkState
 import io.element.android.features.messages.impl.messagecomposer.MessageComposerEvent
 import io.element.android.features.messages.impl.messagecomposer.MessageComposerState
+import io.element.android.features.messages.impl.omnia.OmniaMessagesPresenter
+import io.element.android.features.messages.impl.omnia.presentOmniaMessageSelection
+import io.element.android.features.messages.impl.omnia.withOmnia
 import io.element.android.features.messages.impl.pinned.banner.PinnedMessagesBannerState
 import io.element.android.features.messages.impl.timeline.MarkAsFullyRead
 import io.element.android.features.messages.impl.timeline.SelectionAction
@@ -103,6 +106,7 @@ import io.element.android.libraries.matrix.ui.messages.reply.map
 import io.element.android.libraries.matrix.ui.model.dmUserStatus
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 import io.element.android.libraries.matrix.ui.room.getDirectRoomMember
+import io.element.android.libraries.omnia.messageRoomId
 import io.element.android.libraries.textcomposer.model.MessageComposerMode
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.analytics.api.AnalyticsService
@@ -147,6 +151,8 @@ class MessagesPresenter(
     private val markAsFullyRead: MarkAsFullyRead,
     private val liveLocationShareManager: ActiveLiveLocationShareManager,
     @SessionCoroutineScope private val sessionCoroutineScope: CoroutineScope,
+    // Omnia
+    private val omnia: OmniaMessagesPresenter,
 ) : Presenter<MessagesState> {
     @AssistedFactory
     interface Factory {
@@ -175,6 +181,8 @@ class MessagesPresenter(
         val composerState = composerPresenter.present()
         val voiceMessageComposerState = voiceMessageComposerPresenter.present()
         val timelineState = timelinePresenter.present()
+        // Omnia
+        val omniaParts = omnia.present(room, timelineState.timelineItems)
         val timelineProtectionState = timelineProtectionPresenter.present()
         val identityChangeState = identityChangeStatePresenter.present()
         val actionListState = actionListPresenter.present()
@@ -257,6 +265,25 @@ class MessagesPresenter(
         }
 
         val redactEventAction = remember { mutableStateOf<AsyncAction<Unit>>(AsyncAction.Uninitialized) }
+        // Omnia: copy, forward or delete the messages selected from a message's menu.
+        val omniaMessageSelection = presentOmniaMessageSelection(
+            timelineState = timelineState,
+            permissions = userEventPermissions,
+            featuresOf = { event -> omnia.featuresOf(messageRoomId(room, event.eventOrTransactionId)) },
+            refreshFeatures = omnia::refreshFeatures,
+            onCopy = { text ->
+                clipboardHelper.copyPlainText(text) {
+                    snackbarDispatcher.post(SnackbarMessage(R.string.screen_room_timeline_message_copied))
+                }
+            },
+            onForward = navigator::forwardEvents,
+            // In the session's scope, so leaving the chat doesn't stop it halfway.
+            onDelete = { eventIds ->
+                sessionCoroutineScope.launch {
+                    eventIds.forEach { redact(it.toEventOrTransactionId(), reason = null) }
+                }
+            },
+        )
 
         fun handleEvent(event: MessagesEvent) {
             when (event) {
@@ -278,6 +305,8 @@ class MessagesPresenter(
                             SelectionAction.Forward -> {
                                 navigator.forwardEvents(timelineState.selectedEventIdsInTimelineOrder())
                             }
+                            // Omnia: the general selection's bar has its own buttons (OmniaMessageSelection).
+                            SelectionAction.Select -> Unit
                         }
                     }
                 }
@@ -375,7 +404,7 @@ class MessagesPresenter(
                 !timelineState.isSelectionModeActive,
             redactEventAction = redactEventAction.value,
             eventSink = ::handleEvent,
-        )
+        ).withOmnia(omniaParts).copy(omniaMessageSelection = omniaMessageSelection)
     }
 
     private fun RoomInfo.sharedHistoryIcon(): SharedHistoryIcon {
@@ -450,6 +479,16 @@ class MessagesPresenter(
             TimelineItemAction.ViewInTimeline -> Unit
             TimelineItemAction.RetrySending -> handleRetrySending(targetEvent)
             TimelineItemAction.AbortSending -> handleActionAbortSend(targetEvent)
+            // Omnia
+            TimelineItemAction.OmniaTranslate,
+            TimelineItemAction.OmniaShowOriginal,
+            TimelineItemAction.OmniaOpenInTelegram,
+            TimelineItemAction.OmniaMakeTask,
+            TimelineItemAction.OmniaReportAd -> omnia.handleAction(action, targetEvent)
+            TimelineItemAction.OmniaSelect -> {
+                val eventId = targetEvent.eventId ?: return@launch
+                timelineState.eventSink(TimelineEvent.EnterSelectionMode(SelectionAction.Select, eventId))
+            }
         }
     }
 

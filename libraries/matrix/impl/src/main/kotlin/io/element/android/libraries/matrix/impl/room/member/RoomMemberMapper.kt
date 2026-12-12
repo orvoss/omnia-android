@@ -14,6 +14,7 @@ import io.element.android.libraries.matrix.api.room.RoomMembershipState
 import io.element.android.libraries.matrix.api.user.DisplayedStatus
 import io.element.android.libraries.matrix.impl.room.powerlevels.into
 import io.element.android.libraries.matrix.impl.user.from
+import io.element.android.libraries.omnia.OmniaDisplayNames
 import uniffi.matrix_sdk.RoomMemberRole
 import org.matrix.rustcomponents.sdk.MembershipState as RustMembershipState
 import org.matrix.rustcomponents.sdk.RoomMember as RustRoomMember
@@ -23,7 +24,7 @@ object RoomMemberMapper {
         val powerLevel = roomMember.powerLevel.into()
         return RoomMember(
             userId = UserId(roomMember.userId),
-            displayName = roomMember.displayName,
+            displayName = OmniaDisplayNames.clean(roomMember.displayName), // Omnia: no "(WA)".
             avatarUrl = roomMember.avatarUrl,
             membership = mapMembership(roomMember.membership),
             isNameAmbiguous = roomMember.isNameAmbiguous,

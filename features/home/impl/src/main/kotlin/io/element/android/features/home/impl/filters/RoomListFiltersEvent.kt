@@ -8,7 +8,13 @@
 
 package io.element.android.features.home.impl.filters
 
+import io.element.android.libraries.omnia.OmniaNetwork
+
 sealed interface RoomListFiltersEvent {
     data class ToggleFilter(val filter: RoomListFilter) : RoomListFiltersEvent
     data object ClearSelectedFilters : RoomListFiltersEvent
+
+    // Omnia
+    data class ToggleNetwork(val network: OmniaNetwork) : RoomListFiltersEvent
+    data object ToggleArchived : RoomListFiltersEvent
 }

@@ -1,0 +1,10 @@
+# On the chat list, ${SHOWN} is listed and ${GONE} isn't (merged into another chat, or hidden).
+appId: ${APP_ID}
+---
+- launchApp
+- extendedWaitUntil:
+    visible: ${SHOWN}
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: ${GONE}
+    timeout: 60000

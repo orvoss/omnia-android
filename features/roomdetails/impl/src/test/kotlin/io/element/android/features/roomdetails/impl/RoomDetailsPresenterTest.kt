@@ -16,6 +16,7 @@ import io.element.android.features.leaveroom.api.LeaveRoomState
 import io.element.android.features.roomcall.api.aStandByCallState
 import io.element.android.features.roomdetails.impl.members.aRoomMember
 import io.element.android.features.roomdetails.impl.members.details.RoomMemberDetailsPresenter
+import io.element.android.features.roomdetails.impl.omnia.OmniaDetailsPresenter
 import io.element.android.features.userprofile.shared.aUserProfileState
 import io.element.android.libraries.androidutils.clipboard.ClipboardHelper
 import io.element.android.libraries.androidutils.clipboard.FakeClipboardHelper
@@ -45,6 +46,12 @@ import io.element.android.libraries.matrix.test.encryption.FakeEncryptionService
 import io.element.android.libraries.matrix.test.notificationsettings.FakeNotificationSettingsService
 import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.libraries.matrix.test.room.powerlevels.FakeRoomPermissions
+import io.element.android.libraries.omnia.OmniaChatOverrides
+import io.element.android.libraries.omnia.OmniaHidden
+import io.element.android.libraries.omnia.OmniaMergedChats
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.omnia.OmniaRoomFacts
+import io.element.android.libraries.omnia.OmniaRoomIndex
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.SessionPreferencesStore
 import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
@@ -65,6 +72,7 @@ import io.element.android.tests.testutils.testCoroutineDispatchers
 import io.element.android.tests.testutils.testWithLifecycleOwner
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -93,8 +101,12 @@ class RoomDetailsPresenterTest {
         navigator: RoomDetailsNavigator = FakeRoomDetailsNavigator(),
         notificationCleaner: NotificationCleaner = FakeNotificationCleaner(),
         sessionPreferencesStore: SessionPreferencesStore = InMemorySessionPreferencesStore(),
+        omniaRoomIndex: OmniaRoomIndex = OmniaRoomIndex.None,
     ): RoomDetailsPresenter {
-        val matrixClient = FakeMatrixClient(notificationSettingsService = notificationSettingsService)
+        val matrixClient = FakeMatrixClient(
+            notificationSettingsService = notificationSettingsService,
+            getAccountDataLambda = { Result.success(null) },
+        )
         val roomMemberDetailsPresenterFactory = object : RoomMemberDetailsPresenter.Factory {
             override fun create(roomMemberId: UserId): RoomMemberDetailsPresenter {
                 return RoomMemberDetailsPresenter(
@@ -123,6 +135,13 @@ class RoomDetailsPresenterTest {
             appPreferencesStore = appPreferencesStore,
             notificationCleaner = notificationCleaner,
             sessionPreferencesStore = sessionPreferencesStore,
+            omniaPresenter = OmniaDetailsPresenter(
+                client = matrixClient,
+                roomIndex = omniaRoomIndex,
+                mergedChats = OmniaMergedChats(matrixClient, backgroundScope),
+                hidden = OmniaHidden(matrixClient, backgroundScope),
+                overrides = OmniaChatOverrides(matrixClient, backgroundScope),
+            ),
         )
     }
 
@@ -733,6 +752,58 @@ class RoomDetailsPresenterTest {
             }
             onDoneResult.assertions().isCalledOnce()
             assertThat(room.baseRoom.setUnreadFlagCalls).containsExactly(true)
+        }
+    }
+
+    private fun anOmniaIndex(roomId: RoomId, network: OmniaNetwork) = object : OmniaRoomIndex {
+        override val rooms = MutableStateFlow(mapOf(roomId to OmniaRoomFacts(network, null)))
+        override suspend fun refresh() = Unit
+    }
+
+    @Test
+    fun `present - omnia - a bridged chat can't be invited to or reported`() = runTest {
+        val room = aJoinedRoom(roomPermissions = roomPermissions(canInvite = true))
+        val presenter = createRoomDetailsPresenter(room, omniaRoomIndex = anOmniaIndex(room.roomId, OmniaNetwork.WhatsApp))
+        presenter.testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+            val state = consumeItemsUntilPredicate { it.omnia?.isBridged == true && it.canInvite.not() }.last()
+            assertThat(state.omnia?.networks).containsExactly(OmniaNetwork.WhatsApp)
+            assertThat(state.omnia?.subtitle).isEqualTo("WhatsApp")
+            assertThat(state.canInvite).isFalse()
+            assertThat(state.canReportRoom).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - omnia - a plain Matrix room keeps its invite`() = runTest {
+        val room = aJoinedRoom(roomPermissions = roomPermissions(canInvite = true))
+        val presenter = createRoomDetailsPresenter(room)
+        presenter.testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+            val state = consumeItemsUntilPredicate { it.canInvite }.last()
+            assertThat(state.omnia?.isBridged).isFalse()
+            assertThat(state.omnia?.subtitle).isNull()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - omnia - the people count leaves out the bridge bot`() = runTest {
+        val room = aJoinedRoom(roomPermissions = roomPermissions(), joinedMemberCount = 3).apply {
+            givenRoomMembersState(
+                RoomMembersState.Ready(
+                    persistentListOf(
+                        aRoomMember(userId = UserId("@alice:example.com")),
+                        aRoomMember(userId = UserId("@signalbot:example.com")),
+                        aRoomMember(userId = UserId("@signal_abc:example.com")),
+                    )
+                )
+            )
+        }
+        val presenter = createRoomDetailsPresenter(room)
+        presenter.testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+            val state = consumeItemsUntilPredicate { it.memberCount == 2L }.last()
+            assertThat(state.memberCount).isEqualTo(2)
+            cancelAndIgnoreRemainingEvents()
         }
     }
 

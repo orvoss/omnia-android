@@ -31,6 +31,8 @@ dependencies {
     implementation(projects.libraries.matrix.api)
     implementation(projects.libraries.matrixui)
     implementation(projects.libraries.uiStrings)
+    // Omnia: reel previews.
+    implementation(projects.libraries.omnia)
     implementation(projects.services.toolbox.api)
     api(projects.libraries.eventformatter.api)
 

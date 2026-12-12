@@ -1,0 +1,11 @@
+# In an open chat: the deleted message ${TEXT} is still shown, marked "Deleted".
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible: ${TEXT}
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      text: "Deleted"
+      rightOf: ${TEXT}
+    timeout: 30000

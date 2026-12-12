@@ -25,6 +25,7 @@ import io.element.android.libraries.matrix.impl.room.powerlevels.RoomPowerLevels
 import io.element.android.libraries.matrix.impl.room.tombstone.map
 import io.element.android.libraries.matrix.impl.user.from
 import io.element.android.libraries.matrix.impl.user.into
+import io.element.android.libraries.omnia.OmniaDisplayNames
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import org.matrix.rustcomponents.sdk.Membership
@@ -40,7 +41,7 @@ class RoomInfoMapper {
         return RoomInfo(
             id = RoomId(it.id),
             creators = it.creators.orEmpty().map(::UserId).toImmutableList(),
-            name = it.displayName,
+            name = OmniaDisplayNames.clean(it.displayName), // Omnia: no "(WA)".
             rawName = it.rawName,
             topic = it.topic,
             avatarUrl = it.avatarUrl,
@@ -104,7 +105,7 @@ fun RustRoomNotificationMode.map(): RoomNotificationMode = when (this) {
  */
 fun RoomHero.map(): MatrixUser = MatrixUser(
     userId = UserId(userId),
-    displayName = displayName,
+    displayName = OmniaDisplayNames.clean(displayName), // Omnia: no "(WA)".
     avatarUrl = avatarUrl,
     displayedStatus = DisplayedStatus.from(status, call),
     rawStatus = status?.into(),

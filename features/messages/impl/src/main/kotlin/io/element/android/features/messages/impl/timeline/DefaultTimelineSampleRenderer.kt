@@ -59,7 +59,7 @@ class DefaultTimelineSampleRenderer : TimelineSampleRenderer {
 private fun TimelineSample(textSizeSp: Int, modifier: Modifier = Modifier) {
     val timelineItems = rememberSampleTimelineItems()
     val roomInfo = remember { aSampleRoomInfo() }
-    val protectionState = remember { TimelineProtectionState(ProtectionState.RenderAll) {} }
+    val protectionState = remember { TimelineProtectionState(ProtectionState.RenderAll, eventSink = {}) }
     val rendererConfig = remember(textSizeSp) {
         ComposeLocalTimelineEventRendererConfig(
             isComposeRendererEnabled = false,

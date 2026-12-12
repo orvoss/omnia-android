@@ -34,6 +34,10 @@ dependencies {
     implementation(libs.androidx.compose.material3.adaptive)
     implementation(libs.coil.compose)
     implementation(libs.vanniktech.blurhash)
+    // Omnia: Gboard's emoji design everywhere (OmniaEmoji).
+    implementation(libs.omnia.emoji2)
+    // Omnia: VS Code colour themes are kept as JSON (OmniaVsCodeColors).
+    implementation(libs.serialization.json)
     implementation(projects.libraries.androidutils)
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.core)

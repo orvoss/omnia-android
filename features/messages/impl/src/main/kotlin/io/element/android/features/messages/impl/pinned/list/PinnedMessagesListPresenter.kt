@@ -49,6 +49,7 @@ import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.room.powerlevels.permissionsAsState
 import io.element.android.libraries.matrix.api.timeline.item.event.EventOrTransactionId
+import io.element.android.libraries.omnia.arrangedForOmnia
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.MessageTextSize
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -241,7 +242,8 @@ class PinnedMessagesListPresenter(
                     timelineItemsFlow
                         .onEach { items ->
                             timelineItemsFactory.replaceWith(
-                                timelineItems = items.keepDisplayablePinnedEvents(),
+                                // Omnia: in send order with rebuilt day dividers, like the chat.
+                                timelineItems = items.arrangedForOmnia(timeGapMillis = null).keepDisplayablePinnedEvents(),
                             )
                         }
                         .launchIn(this)

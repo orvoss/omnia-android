@@ -15,8 +15,10 @@ import kotlinx.collections.immutable.ImmutableSet
 data class TimelineProtectionState(
     val protectionState: ProtectionState,
     val eventSink: (TimelineProtectionEvent) -> Unit,
+    // Omnia: NSFW mode, which also hides your own photos and videos.
+    val omniaNsfwMode: Boolean = false,
 ) {
-    fun hideMediaContent(eventId: EventId?, isMine: Boolean = false) = if (isMine) {
+    fun hideMediaContent(eventId: EventId?, isMine: Boolean = false) = if (isMine && !omniaNsfwMode) {
         false
     } else {
         when (protectionState) {

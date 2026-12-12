@@ -27,6 +27,7 @@ import io.element.android.features.leaveroom.api.LeaveRoomEvent
 import io.element.android.features.leaveroom.api.LeaveRoomState
 import io.element.android.features.roomcall.api.RoomCallState
 import io.element.android.features.roomdetails.impl.members.details.RoomMemberDetailsPresenter
+import io.element.android.features.roomdetails.impl.omnia.OmniaDetailsPresenter
 import io.element.android.features.roomdetailsedit.api.RoomDetailsEditPermissions
 import io.element.android.features.roomdetailsedit.api.roomDetailsEditPermissions
 import io.element.android.features.securityandprivacy.api.SecurityAndPrivacyPermissions
@@ -47,10 +48,12 @@ import io.element.android.libraries.matrix.api.room.RoomMember
 import io.element.android.libraries.matrix.api.room.join.JoinRule
 import io.element.android.libraries.matrix.api.room.powerlevels.canEditRolesAndPermissions
 import io.element.android.libraries.matrix.api.room.powerlevels.permissionsAsState
+import io.element.android.libraries.matrix.api.room.roomMembers
 import io.element.android.libraries.matrix.api.room.roomNotificationSettings
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
 import io.element.android.libraries.matrix.ui.room.getDirectRoomMember
 import io.element.android.libraries.matrix.ui.room.roomMemberIdentityStateChange
+import io.element.android.libraries.omnia.OmniaChatInfo
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.SessionPreferencesStore
 import io.element.android.libraries.push.api.notifications.NotificationCleaner
@@ -79,6 +82,8 @@ class RoomDetailsPresenter(
     private val appPreferencesStore: AppPreferencesStore,
     private val sessionPreferencesStore: SessionPreferencesStore,
     private val notificationCleaner: NotificationCleaner,
+    // Omnia: the chat's networks, hiding, name and where to open it.
+    private val omniaPresenter: OmniaDetailsPresenter,
 ) : Presenter<RoomDetailsState> {
     @AssistedFactory
     interface Factory {
@@ -92,6 +97,8 @@ class RoomDetailsPresenter(
         val scope = rememberCoroutineScope()
         val leaveRoomState = leaveRoomPresenter.present()
         val roomInfo by room.roomInfoFlow.collectAsState()
+        // Omnia
+        val omnia = omniaPresenter.present(room, roomInfo)
         val roomAvatar by remember { derivedStateOf { roomInfo.avatarUrl } }
 
         val roomName by remember { derivedStateOf { roomInfo.name?.trim().orEmpty() } }
@@ -153,18 +160,33 @@ class RoomDetailsPresenter(
         val snackbarMessage by snackbarDispatcher.collectSnackbarMessageAsState()
 
         fun handleEvent(event: RoomDetailsEvent) {
+            val allRooms = omnia.rooms.ifEmpty { listOf(room.roomId) }
             when (event) {
                 is RoomDetailsEvent.LeaveRoom -> {
                     leaveRoomState.eventSink(LeaveRoomEvent.LeaveRoom(room.roomId, needsConfirmation = event.needsConfirmation))
+                    // Omnia: leaving a confirmed merged chat leaves every room of the chat, matching OmniaLeaveConfirmation.
+                    if (!event.needsConfirmation && allRooms.size > 1) {
+                        client.sessionCoroutineScope.launch {
+                            (allRooms - room.roomId).forEach { otherRoomId ->
+                                client.getRoom(otherRoomId)?.use { it.leave() }
+                            }
+                        }
+                    }
                 }
                 RoomDetailsEvent.MuteNotification -> {
                     scope.launch(dispatchers.io) {
-                        notificationSettingsService.muteRoom(room.roomId)
+                        allRooms.forEach { notificationSettingsService.muteRoom(it) }
                     }
                 }
                 RoomDetailsEvent.UnmuteNotification -> {
                     scope.launch(dispatchers.io) {
-                        notificationSettingsService.unmuteRoom(room.roomId, isEncrypted, room.isDm())
+                        allRooms.forEach { roomId ->
+                            if (roomId == room.roomId) {
+                                notificationSettingsService.unmuteRoom(roomId, isEncrypted, room.isDm())
+                            } else {
+                                notificationSettingsService.restoreDefaultRoomNotificationMode(roomId)
+                            }
+                        }
                     }
                 }
                 is RoomDetailsEvent.SetFavorite -> scope.setFavorite(event.isFavorite)
@@ -199,9 +221,11 @@ class RoomDetailsPresenter(
             roomAlias = canonicalAlias,
             roomAvatarUrl = roomAvatar,
             roomTopic = topicState,
-            memberCount = joinedMemberCount,
+            // Omnia: the bridge bot isn't one of the people.
+            memberCount = OmniaChatInfo.peopleCount(joinedMemberCount, membersState.roomMembers()),
             isEncrypted = isEncrypted,
-            canInvite = permissions.canInvite,
+            // Omnia: nobody can be invited to a bridged chat from here.
+            canInvite = permissions.canInvite && !omnia.isBridged,
             canEdit = roomType == RoomDetailsType.Room && permissions.editDetailsPermissions.hasAny,
             roomCallState = roomCallState,
             roomType = roomType,
@@ -218,12 +242,14 @@ class RoomDetailsPresenter(
             knockRequestsCount = knockRequestsCount,
             canShowSecurityAndPrivacy = canShowSecurityAndPrivacy,
             hasMemberVerificationViolations = hasMemberVerificationViolations,
-            canReportRoom = !isDm && canReportRoom,
+            // Omnia: a report goes to omnia's own single-user server, which means nothing for a bridged chat.
+            canReportRoom = !isDm && canReportRoom && !omnia.isBridged,
             isTombstoned = roomInfo.successorRoom != null,
             showDebugInfo = isDeveloperModeEnabled,
             roomVersion = roomInfo.roomVersion,
             roomHistoryVisibility = roomInfo.historyVisibility,
             hasNewContent = hasNewContent,
+            omnia = omnia,
             eventSink = ::handleEvent,
         )
     }

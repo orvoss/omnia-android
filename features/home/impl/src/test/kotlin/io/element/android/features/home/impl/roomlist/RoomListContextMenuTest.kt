@@ -11,19 +11,25 @@
 package io.element.android.features.home.impl.roomlist
 
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import io.element.android.features.home.impl.R
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.omnia.OmniaMuteDuration
+import io.element.android.libraries.omnia.formatOmniaMuteEnd
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.EnsureCalledOnceWithParam
 import io.element.android.tests.testutils.EnsureNeverCalledWithParam
 import io.element.android.tests.testutils.EventsRecorder
 import io.element.android.tests.testutils.clickOn
 import io.element.android.tests.testutils.robolectric.RobolectricTest
+import io.element.android.tests.testutils.scrollToAndClickOn
 import io.element.android.tests.testutils.setSafeContent
 import org.junit.Test
+import io.element.android.libraries.omnia.R as OmniaR
 
 class RoomListContextMenuTest : RobolectricTest() {
     @Test
@@ -68,7 +74,7 @@ class RoomListContextMenuTest : RobolectricTest() {
             contextMenu = contextMenu,
             eventSink = eventsRecorder,
         )
-        clickOn(CommonStrings.action_leave_room)
+        scrollToAndClickOn(CommonStrings.action_leave_room)
         eventsRecorder.assertList(
             listOf(
                 RoomListEvent.HideContextMenu,
@@ -89,7 +95,7 @@ class RoomListContextMenuTest : RobolectricTest() {
             onRoomSettingsClick = EnsureNeverCalledWithParam(),
             onReportRoomClick = callback,
         )
-        clickOn(CommonStrings.action_report_room)
+        scrollToAndClickOn(CommonStrings.action_report_room)
         eventsRecorder.assertSingle(RoomListEvent.HideContextMenu)
         callback.assertSuccess()
     }
@@ -104,7 +110,7 @@ class RoomListContextMenuTest : RobolectricTest() {
             eventSink = eventsRecorder,
             onRoomSettingsClick = callback,
         )
-        clickOn(CommonStrings.common_settings)
+        scrollToAndClickOn(CommonStrings.common_settings)
         eventsRecorder.assertSingle(RoomListEvent.HideContextMenu)
         callback.assertSuccess()
     }
@@ -119,12 +125,81 @@ class RoomListContextMenuTest : RobolectricTest() {
             eventSink = eventsRecorder,
             onRoomSettingsClick = callback,
         )
-        clickOn(CommonStrings.common_favourite)
+        clickOn(OmniaR.string.omnia_pin)
         eventsRecorder.assertList(
             listOf(
                 RoomListEvent.SetRoomIsFavorite(contextMenu.roomId, true),
             )
         )
+    }
+
+    @Test
+    fun `an unread chat offers Mark as read only`() = runAndroidComposeUiTest {
+        setRoomListContextMenu(contextMenu = aContextMenuShown(hasNewContent = true), eventSink = EventsRecorder<RoomListEvent>(expectEvents = false))
+        onNodeWithText(string(CommonStrings.action_mark_as_read)).assertExists()
+        onNodeWithText(string(R.string.screen_roomlist_mark_as_unread)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a read chat offers Mark as unread only`() = runAndroidComposeUiTest {
+        setRoomListContextMenu(contextMenu = aContextMenuShown(hasNewContent = false), eventSink = EventsRecorder<RoomListEvent>(expectEvents = false))
+        onNodeWithText(string(R.string.screen_roomlist_mark_as_unread)).assertExists()
+        onNodeWithText(string(CommonStrings.action_mark_as_read)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `choosing a mute duration generates expected Events`() = runAndroidComposeUiTest {
+        val eventsRecorder = EventsRecorder<RoomListEvent>()
+        val contextMenu = aContextMenuShown()
+        setRoomListContextMenu(contextMenu = contextMenu, eventSink = eventsRecorder)
+        clickOn(OmniaR.string.omnia_mute)
+        clickOn(OmniaR.string.omnia_mute_8_hours)
+        eventsRecorder.assertList(
+            listOf(
+                RoomListEvent.HideContextMenu,
+                RoomListEvent.MuteChat(contextMenu.roomId, OmniaMuteDuration.EightHours),
+            )
+        )
+    }
+
+    @Test
+    fun `a muted chat offers Unmute, not Mute`() = runAndroidComposeUiTest {
+        val eventsRecorder = EventsRecorder<RoomListEvent>()
+        val contextMenu = aContextMenuShown(isMuted = true, mutedUntil = null)
+        setRoomListContextMenu(contextMenu = contextMenu, eventSink = eventsRecorder)
+        onNodeWithText(string(OmniaR.string.omnia_mute)).assertDoesNotExist()
+        clickOn(OmniaR.string.omnia_unmute)
+        eventsRecorder.assertList(
+            listOf(
+                RoomListEvent.HideContextMenu,
+                RoomListEvent.UnmuteChat(contextMenu.roomId),
+            )
+        )
+    }
+
+    @Test
+    fun `a timed mute says when it ends`() = runAndroidComposeUiTest {
+        val until = System.currentTimeMillis() + 60 * 60 * 1000L
+        setRoomListContextMenu(
+            contextMenu = aContextMenuShown(isMuted = true, mutedUntil = until),
+            eventSink = EventsRecorder<RoomListEvent>(expectEvents = false),
+        )
+        onNodeWithText(string(OmniaR.string.omnia_muted_until, formatOmniaMuteEnd(until))).assertExists()
+    }
+
+    @Test
+    fun `a bridged chat can't be reported`() = runAndroidComposeUiTest {
+        setRoomListContextMenu(
+            contextMenu = aContextMenuShown(isBridged = true),
+            canReportRoom = true,
+            eventSink = EventsRecorder<RoomListEvent>(expectEvents = false),
+        )
+        onNodeWithText(string(CommonStrings.action_leave_room)).assertExists()
+        onNodeWithText(string(CommonStrings.action_report_room)).assertDoesNotExist()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.string(@StringRes res: Int, vararg args: Any): String {
+        return activity!!.resources.getString(res, *args)
     }
 
     private fun AndroidComposeUiTest<ComponentActivity>.setRoomListContextMenu(

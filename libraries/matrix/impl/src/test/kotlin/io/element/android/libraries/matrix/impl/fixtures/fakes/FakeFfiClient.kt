@@ -35,6 +35,7 @@ import org.matrix.rustcomponents.sdk.OAuthConfiguration
 import org.matrix.rustcomponents.sdk.ProfileListener
 import org.matrix.rustcomponents.sdk.PusherIdentifiers
 import org.matrix.rustcomponents.sdk.PusherKind
+import org.matrix.rustcomponents.sdk.Room
 import org.matrix.rustcomponents.sdk.RoomDirectorySearch
 import org.matrix.rustcomponents.sdk.Session
 import org.matrix.rustcomponents.sdk.SessionVerificationController
@@ -79,7 +80,9 @@ class FakeFfiClient(
     private val setDelegateResult: (ClientDelegate?) -> Unit = {},
     private val ignoredUsersResult: () -> List<String> = { emptyList() },
     private val subscribeToIgnoredUsersResult: (IgnoredUsersListener) -> Unit = {},
+    private val getRoomResult: (String) -> Room? = { null },
 ) : Client(NoHandle) {
+    override fun getRoom(roomId: String): Room? = getRoomResult(roomId)
     override fun userId(): String = userId
     override fun deviceId(): String = deviceId
     override fun homeserver(): String = homeserver

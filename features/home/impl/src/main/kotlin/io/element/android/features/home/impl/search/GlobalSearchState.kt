@@ -61,6 +61,9 @@ sealed interface GlobalSearchResults {
  */
 sealed interface MessageSearchListItem {
     val roomId: RoomId
+
+    /** Omnia: the room to open when tapped (a merged chat's main room when [roomId] is a secondary room). */
+    val openRoomId: RoomId
     val eventId: EventId
     val senderId: UserId
     val senderName: String
@@ -75,6 +78,7 @@ sealed interface MessageSearchListItem {
         val body: String,
         override val roomInfo: RoomInfo,
         override val formattedTimestamp: String,
+        override val openRoomId: RoomId = messageSearchResult.roomId,
     ) : MessageSearchListItem {
         override val roomId: RoomId = messageSearchResult.roomId
         override val eventId: EventId = messageSearchResult.eventId
@@ -90,6 +94,7 @@ sealed interface MessageSearchListItem {
         val mediaContent: MediaSearchResultContent,
         override val roomInfo: RoomInfo,
         override val formattedTimestamp: String,
+        override val openRoomId: RoomId = messageSearchResult.roomId,
     ) : MessageSearchListItem {
         override val roomId: RoomId = messageSearchResult.roomId
         override val eventId: EventId = messageSearchResult.eventId

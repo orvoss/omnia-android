@@ -8,6 +8,7 @@
 
 package io.element.android.features.home.impl.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
@@ -30,8 +31,18 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -48,6 +59,25 @@ import io.element.android.features.home.impl.filters.aRoomListFiltersState
 import io.element.android.features.home.impl.filters.selection.FilterSelectionState
 import io.element.android.features.home.impl.model.RoomListRoomSummary
 import io.element.android.features.home.impl.model.RoomSummaryDisplayType
+import io.element.android.features.home.impl.omnia.OmniaChatSelectionEvent
+import io.element.android.features.home.impl.omnia.OmniaChatSelectionState
+import io.element.android.features.home.impl.omnia.OmniaDragGhost
+import io.element.android.features.home.impl.omnia.OmniaDropAction
+import io.element.android.features.home.impl.omnia.OmniaEmptyListText
+import io.element.android.features.home.impl.omnia.OmniaFolderHeader
+import io.element.android.features.home.impl.omnia.OmniaPeopleFilterBar
+import io.element.android.features.home.impl.omnia.OmniaPinnedChats
+import io.element.android.features.home.impl.omnia.OmniaPullToRefresh
+import io.element.android.features.home.impl.omnia.OmniaStatusBanner
+import io.element.android.features.home.impl.omnia.OmniaStoriesRow
+import io.element.android.features.home.impl.omnia.OmniaSwipeableRoomRow
+import io.element.android.features.home.impl.omnia.OmniaView
+import io.element.android.features.home.impl.omnia.filterOmniaPeople
+import io.element.android.features.home.impl.omnia.omniaCanSelect
+import io.element.android.features.home.impl.omnia.omniaDragItems
+import io.element.android.features.home.impl.omnia.omniaEmptyListText
+import io.element.android.features.home.impl.omnia.omniaPersonLetter
+import io.element.android.features.home.impl.omnia.rememberOmniaChatDragState
 import io.element.android.features.home.impl.roomlist.RoomListBanner
 import io.element.android.features.home.impl.roomlist.RoomListContentState
 import io.element.android.features.home.impl.roomlist.RoomListContentStatePreviewParam
@@ -63,9 +93,14 @@ import io.element.android.libraries.designsystem.theme.components.IconSource
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.utils.OnVisibleRangeChangeEffect
 import io.element.android.libraries.fullscreenintent.api.FullScreenIntentPermissionsEvent
+import io.element.android.libraries.omnia.OmniaFolder
+import io.element.android.libraries.omnia.omniaCleanLayout
 import io.element.android.libraries.push.api.battery.BatteryOptimizationEvent
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.launch
+import io.element.android.libraries.omnia.R as OmniaR
 
 @Composable
 fun RoomListContentView(
@@ -81,7 +116,32 @@ fun RoomListContentView(
     onCreateRoomClick: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    // Omnia: the folder whose chats are shown, if one is open.
+    omniaOpenFolder: OmniaFolder? = null,
+    // Omnia: pull to refresh is running.
+    omniaRefreshing: Boolean = false,
+    // Omnia: the list shown, for its empty text.
+    omniaView: OmniaView = OmniaView.Inbox,
+    // Omnia: multi-select.
+    omniaSelection: OmniaChatSelectionState = OmniaChatSelectionState.Default,
 ) {
+    // Omnia: back closes the open folder.
+    BackHandler(enabled = omniaOpenFolder != null) { eventSink(RoomListEvent.CloseFolder) }
+    // To the top when a folder opens or closes, not when this view is (re)created: that kept the list from scrolling.
+    var omniaShownFolderId by rememberSaveable { mutableStateOf(omniaOpenFolder?.id) }
+    LaunchedEffect(omniaOpenFolder?.id) {
+        if (omniaOpenFolder?.id != omniaShownFolderId) {
+            omniaShownFolderId = omniaOpenFolder?.id
+            lazyListState.scrollToItem(0)
+        }
+    }
+    // Omnia: quick filter query for the People list, cleared when switching away.
+    var omniaPeopleQuery by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(omniaView) {
+        if (omniaView != OmniaView.People && omniaPeopleQuery.isNotEmpty()) {
+            omniaPeopleQuery = ""
+        }
+    }
     when (contentState) {
         is RoomListContentState.Skeleton -> {
             SkeletonView(
@@ -100,20 +160,42 @@ fun RoomListContentView(
                 onCreateRoomClick = onCreateRoomClick,
             )
         }
-        is RoomListContentState.Rooms -> {
-            RoomsView(
-                modifier = modifier,
-                state = contentState,
-                hideInvitesAvatars = hideInvitesAvatars,
-                filtersState = filtersState,
-                spaceFiltersState = spaceFiltersState,
-                eventSink = eventSink,
-                onSetUpRecoveryClick = onSetUpRecoveryClick,
-                onConfirmRecoveryKeyClick = onConfirmRecoveryKeyClick,
-                onRoomClick = onRoomClick,
-                lazyListState = lazyListState,
-                contentPadding = contentPadding,
-            )
+        is RoomListContentState.Rooms -> Column(modifier) {
+            if (omniaOpenFolder != null) {
+                OmniaFolderHeader(folder = omniaOpenFolder, onBack = { eventSink(RoomListEvent.CloseFolder) })
+            }
+            if (omniaView == OmniaView.People && contentState.summaries.isNotEmpty()) {
+                OmniaPeopleFilterBar(
+                    query = omniaPeopleQuery,
+                    onQueryChange = { omniaPeopleQuery = it },
+                )
+            }
+            // Omnia: pull down to sync now.
+            OmniaPullToRefresh(
+                isRefreshing = omniaRefreshing,
+                onRefresh = { eventSink(RoomListEvent.OmniaRefresh) },
+                topPadding = contentPadding.calculateTopPadding(),
+                modifier = Modifier.weight(1f),
+            ) {
+                RoomsView(
+                    modifier = Modifier.fillMaxSize(),
+                    state = contentState,
+                    hideInvitesAvatars = hideInvitesAvatars,
+                    filtersState = filtersState,
+                    spaceFiltersState = spaceFiltersState,
+                    eventSink = eventSink,
+                    onSetUpRecoveryClick = onSetUpRecoveryClick,
+                    onConfirmRecoveryKeyClick = onConfirmRecoveryKeyClick,
+                    onRoomClick = onRoomClick,
+                    lazyListState = lazyListState,
+                    contentPadding = contentPadding,
+                    omniaEmptyText = omniaEmptyListText(omniaView, inFolder = omniaOpenFolder != null),
+                    omniaSelection = omniaSelection,
+                    omniaView = omniaView,
+                    omniaOpenFolder = omniaOpenFolder,
+                    omniaPeopleQuery = omniaPeopleQuery,
+                )
+            }
         }
     }
 }
@@ -204,18 +286,45 @@ private fun RoomsView(
     contentPadding: PaddingValues,
     lazyListState: LazyListState,
     modifier: Modifier = Modifier,
+    omniaEmptyText: OmniaEmptyListText? = null,
+    omniaSelection: OmniaChatSelectionState = OmniaChatSelectionState.Default,
+    omniaView: OmniaView = OmniaView.Inbox,
+    omniaOpenFolder: OmniaFolder? = null,
+    omniaPeopleQuery: String = "",
 ) {
     val isSpaceFilterSelected = spaceFiltersState is SpaceFiltersState.Selected
     val hasAnyFilterSelected = filtersState.hasAnyFilterSelected || isSpaceFilterSelected
+    val displayedSummaries = remember(state.summaries, omniaView, omniaPeopleQuery) {
+        if (omniaView == OmniaView.People && omniaPeopleQuery.isNotBlank()) {
+            filterOmniaPeople(state.summaries, omniaPeopleQuery).toImmutableList()
+        } else {
+            state.summaries
+        }
+    }
     if (state.summaries.isEmpty() && hasAnyFilterSelected) {
         EmptyViewForFilterStates(
             selectedFilters = filtersState.selectedFilters(),
             isSpaceFilterSelected = isSpaceFilterSelected,
             modifier = modifier.fillMaxSize()
         )
+    } else if (omniaView == OmniaView.People && omniaPeopleQuery.isNotBlank() && displayedSummaries.isEmpty()) {
+        EmptyScaffold(
+            title = null,
+            subtitle = stringResource(OmniaR.string.omnia_people_filter_empty),
+            modifier = modifier.fillMaxSize().padding(contentPadding),
+            bottomPart = { Spacer(modifier = Modifier.height(32.dp)) },
+        )
+    } else if (state.summaries.isEmpty() && state.omniaPinned.isEmpty() && omniaEmptyText != null) {
+        // Omnia: an empty list (Archive, Reminders, a folder...) says how chats get there, instead of a blank screen.
+        EmptyScaffold(
+            title = stringResource(omniaEmptyText.title),
+            subtitle = stringResource(omniaEmptyText.hint),
+            modifier = modifier.fillMaxSize().padding(contentPadding),
+            bottomPart = { Spacer(modifier = Modifier.height(32.dp)) },
+        )
     } else {
         RoomsViewList(
-            state = state,
+            state = if (displayedSummaries === state.summaries) state else state.copy(summaries = displayedSummaries),
             hideInvitesAvatars = hideInvitesAvatars,
             eventSink = eventSink,
             onSetUpRecoveryClick = onSetUpRecoveryClick,
@@ -224,6 +333,10 @@ private fun RoomsView(
             contentPadding = contentPadding,
             lazyListState = lazyListState,
             modifier = modifier.fillMaxSize(),
+            omniaSelection = omniaSelection,
+            omniaView = omniaView,
+            omniaDragEnabled = (omniaView == OmniaView.Inbox || omniaView == OmniaView.Hidden) && omniaOpenFolder == null && !hasAnyFilterSelected,
+            omniaAllowEmptyPinnedDrop = omniaView == OmniaView.Inbox && omniaOpenFolder == null && !hasAnyFilterSelected,
         )
     }
 }
@@ -239,8 +352,24 @@ private fun RoomsViewList(
     contentPadding: PaddingValues,
     lazyListState: LazyListState,
     modifier: Modifier = Modifier,
+    omniaSelection: OmniaChatSelectionState = OmniaChatSelectionState.Default,
+    omniaView: OmniaView = OmniaView.Inbox,
+    omniaDragEnabled: Boolean = false,
+    omniaAllowEmptyPinnedDrop: Boolean = false,
 ) {
     val banner = state.toRoomListBanner()
+    val scope = rememberCoroutineScope()
+    val dragState = rememberOmniaChatDragState()
+    val handleDrop: (OmniaDropAction) -> Unit = { action ->
+        when (action) {
+            is OmniaDropAction.AddToFolder -> eventSink(RoomListEvent.OmniaDropIntoFolder(action.folderId, action.roomIds))
+            is OmniaDropAction.Pin -> eventSink(RoomListEvent.OmniaDropPin(action.roomIds))
+            is OmniaDropAction.RemoveFromFolder -> eventSink(RoomListEvent.OmniaDropRemoveFromFolder(action.roomIds))
+        }
+        if (omniaSelection.isActive) {
+            eventSink(RoomListEvent.OmniaSelection(OmniaChatSelectionEvent.Exit))
+        }
+    }
     // The banner slot must never be 0px high, else the LazyColumn considers that it is not visible and it is
     // removed from the composition. A new banner would then be added above the visible area of the list.
     val bannerSlotMinHeight = with(LocalDensity.current) { 1.toDp() }
@@ -249,66 +378,163 @@ private fun RoomsViewList(
         val roomsRange = (visibleRange.first - 1).coerceAtLeast(0)..<visibleRange.last
         eventSink(RoomListEvent.UpdateVisibleRange(roomsRange))
     }
-    LazyColumn(
-        state = lazyListState,
-        modifier = modifier,
-        contentPadding = contentPadding,
-    ) {
-        // The banner slot is always the first item of the list, even when there is no banner to display,
-        // so that the rooms keep the same index when a banner is added or removed. Since the rooms do not
-        // have a key, this is required to keep the scroll position.
-        item {
-            RoomListBannerContainer(
-                banner = banner,
-                modifier = Modifier.heightIn(min = bannerSlotMinHeight),
-            ) { displayedBanner ->
-                RoomListBannerView(
-                    banner = displayedBanner,
-                    onActionClick = {
-                        when (displayedBanner) {
-                            RoomListBanner.SetUpRecovery -> onSetUpRecoveryClick()
-                            RoomListBanner.RecoveryKeyConfirmation -> onConfirmRecoveryKeyClick()
-                            RoomListBanner.FullScreenIntentPermission ->
-                                state.fullScreenIntentPermissionsState.eventSink(FullScreenIntentPermissionsEvent.OpenSettings)
-                            RoomListBanner.BatteryOptimization ->
-                                state.batteryOptimizationState.eventSink(BatteryOptimizationEvent.RequestDisableOptimizations)
-                            RoomListBanner.NewNotificationSound,
-                            RoomListBanner.SwipeAvatar -> Unit
-                        }
-                    },
-                    onDismissClick = {
-                        when (displayedBanner) {
-                            RoomListBanner.SetUpRecovery,
-                            RoomListBanner.RecoveryKeyConfirmation -> eventSink(RoomListEvent.DismissBanner)
-                            RoomListBanner.FullScreenIntentPermission ->
-                                state.fullScreenIntentPermissionsState.eventSink(FullScreenIntentPermissionsEvent.Dismiss)
-                            RoomListBanner.BatteryOptimization -> state.batteryOptimizationState.eventSink(BatteryOptimizationEvent.Dismiss)
-                            RoomListBanner.NewNotificationSound -> eventSink(RoomListEvent.DismissNewNotificationSoundBanner)
-                            RoomListBanner.SwipeAvatar -> eventSink(RoomListEvent.DismissSwipeAvatarBanner)
-                        }
-                    },
-                )
+    Box(
+        modifier = modifier.onGloballyPositioned { coords ->
+            if (coords.isAttached) {
+                dragState.containerPositionInRoot = coords.positionInRoot()
+                dragState.registerListBounds(coords.boundsInRoot())
             }
         }
-        // Note: do not use a key for the LazyColumn, or the scroll will not behave as expected if a room
-        // is moved to the top of the list.
-        itemsIndexed(
-            items = state.summaries,
-            contentType = { _, room -> room.contentType() },
-        ) { index, room ->
-            RoomSummaryRow(
-                room = room,
-                hideInviteAvatars = hideInvitesAvatars,
-                isInviteSeen = room.displayType == RoomSummaryDisplayType.INVITE &&
-                    state.seenRoomInvites.contains(room.roomId),
-                showUnreadCount = state.showUnreadCount,
-                showAllActivity = state.showAllActivity,
-                onClick = onRoomClick,
-                eventSink = eventSink,
-            )
-            if (index != state.summaries.lastIndex) {
-                HorizontalDivider()
+    ) {
+        LazyColumn(
+            state = lazyListState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = contentPadding,
+        ) {
+            // The banner slot is always the first item of the list, even when there is no banner to display,
+            // so that the rooms keep the same index when a banner is added or removed. Since the rooms do not
+            // have a key, this is required to keep the scroll position.
+            item {
+                Column {
+                    RoomListBannerContainer(
+                        banner = banner,
+                        modifier = Modifier.heightIn(min = bannerSlotMinHeight),
+                    ) { displayedBanner ->
+                        RoomListBannerView(
+                            banner = displayedBanner,
+                            onActionClick = {
+                                when (displayedBanner) {
+                                    RoomListBanner.SetUpRecovery -> onSetUpRecoveryClick()
+                                    RoomListBanner.RecoveryKeyConfirmation -> onConfirmRecoveryKeyClick()
+                                    RoomListBanner.FullScreenIntentPermission ->
+                                        state.fullScreenIntentPermissionsState.eventSink(FullScreenIntentPermissionsEvent.OpenSettings)
+                                    RoomListBanner.BatteryOptimization ->
+                                        state.batteryOptimizationState.eventSink(BatteryOptimizationEvent.RequestDisableOptimizations)
+                                    RoomListBanner.NewNotificationSound,
+                                    RoomListBanner.SwipeAvatar -> Unit
+                                }
+                            },
+                            onDismissClick = {
+                                when (displayedBanner) {
+                                    RoomListBanner.SetUpRecovery,
+                                    RoomListBanner.RecoveryKeyConfirmation -> eventSink(RoomListEvent.DismissBanner)
+                                    RoomListBanner.FullScreenIntentPermission ->
+                                        state.fullScreenIntentPermissionsState.eventSink(FullScreenIntentPermissionsEvent.Dismiss)
+                                    RoomListBanner.BatteryOptimization -> state.batteryOptimizationState.eventSink(BatteryOptimizationEvent.Dismiss)
+                                    RoomListBanner.NewNotificationSound -> eventSink(RoomListEvent.DismissNewNotificationSoundBanner)
+                                    RoomListBanner.SwipeAvatar -> eventSink(RoomListEvent.DismissSwipeAvatarBanner)
+                                }
+                            },
+                        )
+                    }
+                    // Omnia: a network that needs attention ("Instagram is logged out").
+                    state.omniaStatusAlert?.let { alert ->
+                        OmniaStatusBanner(
+                            alert = alert,
+                            onClick = { eventSink(RoomListEvent.OmniaStatusAlertClick) },
+                            onDismiss = { eventSink(RoomListEvent.DismissOmniaStatusAlert(alert.key)) },
+                        )
+                    }
+                    // Omnia: WhatsApp statuses, in the WhatsApp space; the menu's "Open chat" opens the status chat itself.
+                    OmniaStoriesRow(state = state.omniaStories, onOpenChat = onRoomClick)
+                    // Omnia: pinned chats as circles at the top, like Beeper. In the banner's item so the rooms keep their indexes.
+                    OmniaPinnedChats(
+                        chats = state.omniaPinned,
+                        selected = omniaSelection.selected,
+                        dragState = dragState.takeIf { omniaDragEnabled },
+                        allowEmptyDropTarget = omniaAllowEmptyPinnedDrop,
+                        onClick = {
+                            if (omniaSelection.isActive && it.omniaCanSelect()) {
+                                eventSink(RoomListEvent.OmniaSelection(OmniaChatSelectionEvent.Toggle(it.roomId)))
+                            } else if (it.omniaFolder != null) {
+                                val willExpand = !it.omniaFolder.isExpanded
+                                eventSink(RoomListEvent.ToggleFolderExpanded(it.omniaFolder.id))
+                                if (willExpand) scope.launch { lazyListState.animateScrollToItem(0) }
+                            } else {
+                                onRoomClick(it)
+                            }
+                        },
+                        onLongClick = {
+                            if (omniaSelection.isActive) {
+                                if (it.omniaCanSelect()) eventSink(RoomListEvent.OmniaSelection(OmniaChatSelectionEvent.Toggle(it.roomId)))
+                            } else if (it.omniaFolder != null) {
+                                eventSink(RoomListEvent.ShowFolderMenu(it.omniaFolder.id))
+                            } else {
+                                eventSink(RoomListEvent.ShowContextMenu(it))
+                            }
+                        },
+                    )
+                }
             }
+            // Note: do not use a key for the LazyColumn, or the scroll will not behave as expected if a room
+            // is moved to the top of the list.
+            itemsIndexed(
+                items = state.summaries,
+                contentType = { _, room -> room.contentType() },
+            ) { index, room ->
+                // Omnia: A–Z letter headers in the People list (drawn inside the first item of each letter group).
+                if (omniaView == OmniaView.People) {
+                    val letter = omniaPersonLetter(room.name)
+                    val prevLetter = state.summaries.getOrNull(index - 1)?.let { omniaPersonLetter(it.name) }
+                    if (letter != prevLetter) {
+                        Text(
+                            text = letter,
+                            style = ElementTheme.typography.fontBodySmMedium,
+                            color = ElementTheme.colors.textSecondary,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (index == 0) 4.dp else 14.dp, bottom = 4.dp),
+                        )
+                    }
+                }
+                // Omnia: a header above the low priority chats, which sort last. Drawn in the chat's item so indexes don't move.
+                if (room.isLowPriority && room.omniaFolderParentId == null &&
+                    state.summaries.getOrNull(index - 1)?.let { it.isLowPriority && it.omniaFolderParentId == null } != true) {
+                    Text(
+                        text = stringResource(OmniaR.string.omnia_section_low_priority),
+                        style = ElementTheme.typography.fontBodySmMedium,
+                        color = ElementTheme.colors.textSecondary,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+                    )
+                }
+                // Omnia: swipe a chat to mark it read or unread, or archive it.
+                OmniaSwipeableRoomRow(room = room, eventSink = eventSink, swipeEnabled = !omniaSelection.isActive && !dragState.isDragging) {
+                    RoomSummaryRow(
+                        room = room,
+                        hideInviteAvatars = hideInvitesAvatars,
+                        isInviteSeen = room.displayType == RoomSummaryDisplayType.INVITE &&
+                            state.seenRoomInvites.contains(room.roomId),
+                        showUnreadCount = state.showUnreadCount,
+                        showAllActivity = state.showAllActivity,
+                        // Omnia: a folder expands/collapses in place on the chat list.
+                        onClick = {
+                            if (omniaSelection.isActive) {
+                                // Omnia: while selecting, a tap toggles a chat; folders, invites and knocks do nothing.
+                                if (it.omniaCanSelect()) eventSink(RoomListEvent.OmniaSelection(OmniaChatSelectionEvent.Toggle(it.roomId)))
+                            } else if (it.omniaFolder != null) {
+                                eventSink(RoomListEvent.ToggleFolderExpanded(it.omniaFolder.id))
+                            } else {
+                                onRoomClick(it)
+                            }
+                        },
+                        eventSink = eventSink,
+                        omniaSelecting = omniaSelection.isActive,
+                        omniaSelected = room.roomId in omniaSelection.selected,
+                        omniaDragState = dragState.takeIf { omniaDragEnabled },
+                        omniaDragItems = if (omniaDragEnabled) {
+                            { omniaDragItems(room, omniaSelection.selected, state.summaries + state.omniaPinned) }
+                        } else {
+                            null
+                        },
+                        onOmniaDrop = handleDrop.takeIf { omniaDragEnabled },
+                    )
+                }
+                // Omnia: Beeper's hairline divider, starting where the chat's text starts; none in the clean layout.
+                if (index != state.summaries.lastIndex && !omniaCleanLayout()) {
+                    HorizontalDivider(modifier = Modifier.padding(start = if (room.omniaFolderParentId != null) 88.dp else 76.dp), thickness = 0.5.dp)
+                }
+            }
+        }
+        if (omniaDragEnabled) {
+            OmniaDragGhost(dragState = dragState)
         }
     }
 }

@@ -184,7 +184,8 @@ class RustMatrixAuthenticationService(
                 client.login(
                     username = username,
                     password = password,
-                    initialDeviceName = "Element X Android",
+                    // Omnia: own Matrix device display name instead of Element X's.
+                    initialDeviceName = "omnia Android",
                     deviceId = null,
                 )
                 // Ensure that the user is not already logged in with the same account

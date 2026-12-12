@@ -79,6 +79,8 @@ import io.element.android.libraries.matrix.api.permalink.PermalinkData
 import io.element.android.libraries.matrix.api.verification.VerificationRequest
 import io.element.android.libraries.oauth.api.OAuthAction
 import io.element.android.libraries.oauth.api.OAuthActionFlow
+import io.element.android.libraries.omnia.OmniaServer
+import io.element.android.libraries.omnia.OmniaServerAccountData
 import io.element.android.libraries.sessionstorage.api.LoggedInState
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import io.element.android.libraries.ui.common.nodes.emptyNode
@@ -123,6 +125,7 @@ class RootFlowNode(
     private val analyticsColdStartWatcher: AnalyticsColdStartWatcher,
     private val incomingVerificationRequestObserver: IncomingVerificationRequestObserver,
     private val shareEntryPoint: ShareEntryPoint,
+    private val omniaServer: OmniaServer,
     @AppCoroutineScope private val appCoroutineScope: CoroutineScope,
 ) : BaseFlowNode<RootFlowNode.NavTarget>(
     backstack = BackStack(
@@ -151,8 +154,22 @@ class RootFlowNode(
     internal val isNavStateObserved = MutableStateFlow(false)
 
     override fun onBuilt() {
+        // Omnia: let account-data stores fetch fresh state straight from Synapse before merging/writing.
+        OmniaServerAccountData.attach(sessionStore)
         analyticsColdStartWatcher.start()
         appCoroutineScope.launch {
+            // Omnia: seamless upgrade for existing installs — extract homeserverUrl from the saved session and fetch
+            // /_omnia/provision/client-config before restoring the session so namespace, KLIPY key, and Firebase are ready.
+            if (!omniaServer.isE2eTest) {
+                val latest = sessionStore.getLatestSession()
+                if (latest != null && latest.isTokenValid) {
+                    if (!omniaServer.isConfigured) {
+                        withTimeoutOrNull(5.seconds) { omniaServer.syncFromSession(latest) }
+                    } else {
+                        appCoroutineScope.launch { omniaServer.syncFromSession(latest) }
+                    }
+                }
+            }
             matrixSessionCache.restoreWithSavedState(buildContext.savedStateMap)
             if (buildContext.savedStateMap != null) {
                 restoreSavedState(buildContext.savedStateMap)
@@ -241,6 +258,14 @@ class RootFlowNode(
         pendingLoginParams = null
         setRoot(NavTarget.LoggedInFlow(sessionId, navId))
         restoreAllSessions()
+        // Omnia: populate authenticated client-config (serverName, namespace, klipyKey, firebase) for this session.
+        if (!omniaServer.isE2eTest) {
+            appCoroutineScope.launch {
+                sessionStore.getSession(sessionId.value)?.takeIf { it.isTokenValid }?.let { session ->
+                    omniaServer.syncFromSession(session)
+                }
+            }
+        }
     }
 
     /**
@@ -653,12 +678,16 @@ class RootFlowNode(
             // No session, open login
             switchToNotLoggedInFlow(null)
         } else {
+            // Omnia: if launched from a Direct Share shortcut, prefer its session when still logged in.
+            val targetSessionId = shareIntentData.parseDirectShareTarget()?.first?.takeIf { target ->
+                sessionStore.getAllSessions().any { it.userId == target.value && it.isTokenValid }
+            } ?: latestSessionId
             // Wait for the current session to be restored and for the FTUE to be complete, so that the session is verified,
             // then display the incoming share on top of it.
             // The incoming share does not belong to the current session: in case of multiple accounts, the user can switch account
             // from the room select screen, and the share is kept if the current session is signed out in the meantime.
-            attachSession(latestSessionId).waitForHome()
-            backstack.push(NavTarget.IncomingShare(latestSessionId, shareIntentData))
+            attachSession(targetSessionId).waitForHome()
+            backstack.push(NavTarget.IncomingShare(targetSessionId, shareIntentData))
         }
     }
 

@@ -21,6 +21,7 @@ import io.element.android.libraries.matrix.api.room.CreateTimelineParams
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
 import io.element.android.libraries.matrix.api.timeline.Timeline
+import io.element.android.libraries.omnia.OmniaNotificationRules
 import io.element.android.libraries.preferences.api.store.SessionPreferencesStoreFactory
 import io.element.android.libraries.push.api.notifications.NotificationCleaner
 import io.element.android.libraries.push.impl.R
@@ -117,31 +118,39 @@ class NotificationBroadcastReceiverHandler(
             ReceiptType.READ_PRIVATE
         }
 
-        val (room, needsDestroy) = activeRoomsHolder.getActiveRoomMatching(sessionId, roomId)?.let { it to false }
-            ?: client.getJoinedRoom(roomId)?.let { it to true }
-            ?: return@launch
-        val timeline = if (threadId != null) {
-            room.createTimeline(CreateTimelineParams.Threaded(threadId)).getOrNull()
+        // Omnia: a merged chat's notification stands for all its rooms, so Mark as read marks every room of the chat.
+        val roomsToMark = if (threadId != null) {
+            listOf(roomId)
         } else {
-            room.liveTimeline
+            runCatching { OmniaNotificationRules.load(client).chatRooms(roomId) }.getOrDefault(listOf(roomId))
         }
-        timeline?.markAsRead(receiptType)
-            ?.onSuccess {
-                if (threadId != null) {
-                    Timber.d("Marked thread $threadId in room $roomId as read with receipt type $receiptType")
-                } else {
-                    Timber.d("Marked room $roomId as read with receipt type $receiptType")
+        roomsToMark.forEach { targetRoomId ->
+            val (room, needsDestroy) = activeRoomsHolder.getActiveRoomMatching(sessionId, targetRoomId)?.let { it to false }
+                ?: client.getJoinedRoom(targetRoomId)?.let { it to true }
+                ?: return@forEach
+            val timeline = if (threadId != null) {
+                room.createTimeline(CreateTimelineParams.Threaded(threadId)).getOrNull()
+            } else {
+                room.liveTimeline
+            }
+            timeline?.markAsRead(receiptType)
+                ?.onSuccess {
+                    if (threadId != null) {
+                        Timber.d("Marked thread $threadId in room $targetRoomId as read with receipt type $receiptType")
+                    } else {
+                        Timber.d("Marked room $targetRoomId as read with receipt type $receiptType")
+                    }
                 }
+                ?.onFailure {
+                    Timber.e(it, "Fails to mark as read with receipt type $receiptType")
+                }
+            if (timeline?.mode != Timeline.Mode.Live) {
+                timeline?.close()
             }
-            ?.onFailure {
-                Timber.e(it, "Fails to mark as read with receipt type $receiptType")
-            }
-        if (timeline?.mode != Timeline.Mode.Live) {
-            timeline?.close()
-        }
 
-        if (needsDestroy) {
-            room.destroy()
+            if (needsDestroy) {
+                room.destroy()
+            }
         }
     }
 
@@ -159,17 +168,27 @@ class NotificationBroadcastReceiverHandler(
             return@launch
         }
         val client = matrixClientProvider.getOrRestore(sessionId).getOrNull() ?: return@launch
-        val room = activeRoomsHolder.getActiveRoomMatching(sessionId, roomId) ?: client.getJoinedRoom(roomId)
+        // Omnia: a merged chat's notification replies through the latest message's own room.
+        val sendRoomId = intent.getStringExtra(NotificationBroadcastReceiver.KEY_OMNIA_REPLY_ROOM_ID)
+            ?.let { runCatching { RoomId(it) }.getOrNull() }
+            ?: roomId
+        val (room, needsDestroy) = activeRoomsHolder.getActiveRoomMatching(sessionId, sendRoomId)?.let { it to false }
+            ?: client.getJoinedRoom(sendRoomId)?.let { it to true }
+            ?: return@launch
 
-        room?.let {
+        try {
             sendMatrixEvent(
                 sessionId = sessionId,
                 roomId = roomId,
                 replyToEventId = replyToEventId,
                 threadId = threadId,
-                room = it,
+                room = room,
                 message = message,
             )
+        } finally {
+            if (needsDestroy) {
+                room.destroy()
+            }
         }
     }
 

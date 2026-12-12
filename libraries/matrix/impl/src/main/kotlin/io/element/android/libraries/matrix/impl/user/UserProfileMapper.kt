@@ -11,11 +11,12 @@ package io.element.android.libraries.matrix.impl.user
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.user.DisplayedStatus
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.omnia.OmniaDisplayNames
 import org.matrix.rustcomponents.sdk.UserProfile
 
 fun UserProfile.map() = MatrixUser(
     userId = UserId(userId),
-    displayName = displayName,
+    displayName = OmniaDisplayNames.clean(displayName), // Omnia: no "(WA)".
     avatarUrl = avatarUrl,
     rawStatus = status?.into(),
     displayedStatus = DisplayedStatus.from(status, call)

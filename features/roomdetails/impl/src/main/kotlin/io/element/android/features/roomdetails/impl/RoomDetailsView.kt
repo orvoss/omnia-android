@@ -43,6 +43,10 @@ import im.vector.app.features.analytics.plan.Interaction
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.roomcall.api.hasPermissionToJoin
+import io.element.android.features.roomdetails.impl.omnia.OmniaActionsRow
+import io.element.android.features.roomdetails.impl.omnia.OmniaChatHeader
+import io.element.android.features.roomdetails.impl.omnia.OmniaLeaveConfirmation
+import io.element.android.features.roomdetails.impl.omnia.OmniaOptionsSection
 import io.element.android.features.userprofile.api.UserProfileState
 import io.element.android.features.userprofile.api.UserProfileVerificationState
 import io.element.android.features.userprofile.shared.blockuser.BlockUserDialogs
@@ -122,9 +126,14 @@ fun RoomDetailsView(
     onProfileClick: (UserId) -> Unit,
     onReportRoomClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // Omnia: the chat search (the room flow decides where it goes).
+    onSearchClick: () -> Unit = {},
     leaveRoomView: @Composable () -> Unit,
 ) {
     val snackbarHostState = rememberSnackbarHostState(snackbarMessage = state.snackbarMessage)
+    // Omnia: a bridged chat's own info (null in previews and tests of the plain screen).
+    val omnia = state.omnia?.takeIf { it.isBridged }
+    var omniaConfirmLeave by remember { mutableStateOf(false) }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -146,7 +155,11 @@ fun RoomDetailsView(
         ) {
             leaveRoomView()
 
-            when (state.roomType) {
+            if (omnia != null) {
+                // Omnia: the chat's own header instead of Element's room or DM one.
+                OmniaChatHeader(state = state, omnia = omnia, openAvatarPreview = openAvatarPreview)
+            } else {
+                when (state.roomType) {
                 RoomDetailsType.Room -> {
                     RoomHeaderSection(
                         avatarUrl = state.roomAvatarUrl,
@@ -177,17 +190,24 @@ fun RoomDetailsView(
                     )
                 }
             }
+            }
             BadgeList(
-                roomBadge = state.roomBadges,
+                // Omnia: no "Not encrypted" badge, as omnia's chats aren't, only an "Encrypted" one when they are.
+                roomBadge = state.roomBadges.filter { it != RoomBadge.NOT_ENCRYPTED }.toImmutableList(),
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
             Spacer(Modifier.height(32.dp))
-            MainActionsSection(
-                state = state,
-                onShareRoom = onShareRoom,
-                onInvitePeople = invitePeople,
-                onCall = onJoinCallClick,
-            )
+            if (omnia != null) {
+                // Omnia: mute, search and open in the network's app, no share, invite or calls.
+                OmniaActionsRow(state = state, omnia = omnia, onSearchClick = onSearchClick)
+            } else {
+                MainActionsSection(
+                    state = state,
+                    onShareRoom = onShareRoom,
+                    onInvitePeople = invitePeople,
+                    onCall = onJoinCallClick,
+                )
+            }
             Spacer(Modifier.height(12.dp))
 
             if (state.roomTopic !is RoomTopicState.Hidden) {
@@ -237,6 +257,8 @@ fun RoomDetailsView(
                     )
                 }
             }
+            // Omnia: hide and rename the chat.
+            state.omnia?.let { OmniaOptionsSection(it) }
             // Room content
             PreferenceCategory {
                 MediaGalleryItem(
@@ -328,8 +350,25 @@ fun RoomDetailsView(
                 dmOtherMemberDetailsState = state.dmOtherMemberDetailsState,
                 canReportRoom = state.canReportRoom,
                 onReportRoomClick = onReportRoomClick,
-                onLeaveRoomClick = { state.eventSink(RoomDetailsEvent.LeaveRoom(needsConfirmation = true)) }
+                // Omnia: leaving a bridged chat says it only leaves omnia, not the network.
+                onLeaveRoomClick = {
+                    if (omnia != null) {
+                        omniaConfirmLeave = true
+                    } else {
+                        state.eventSink(RoomDetailsEvent.LeaveRoom(needsConfirmation = true))
+                    }
+                }
             )
+            if (omnia != null && omniaConfirmLeave) {
+                OmniaLeaveConfirmation(
+                    omnia = omnia,
+                    onConfirm = {
+                        omniaConfirmLeave = false
+                        state.eventSink(RoomDetailsEvent.LeaveRoom(needsConfirmation = false))
+                    },
+                    onDismiss = { omniaConfirmLeave = false },
+                )
+            }
             if (state.showDebugInfo) {
                 DebugInfoSection(
                     roomId = state.roomId,
@@ -725,14 +764,11 @@ private fun FavoriteItem(
     isFavorite: Boolean,
     onFavoriteChanges: (Boolean) -> Unit,
 ) {
-    val (textResId, icon) = if (isFavorite) {
-        CommonStrings.common_favourited to CompoundIcons.FavouriteSolid()
-    } else {
-        CommonStrings.common_favourite to CompoundIcons.Favourite()
-    }
+    // Omnia: the chat list calls favourites "Pin".
+    val icon = if (isFavorite) CompoundIcons.PinSolid() else CompoundIcons.Pin()
     PreferenceSwitch(
         icon = icon,
-        title = stringResource(id = textResId),
+        title = stringResource(id = io.element.android.libraries.omnia.R.string.omnia_chat_info_pin),
         isChecked = isFavorite,
         onCheckedChange = onFavoriteChanges
     )

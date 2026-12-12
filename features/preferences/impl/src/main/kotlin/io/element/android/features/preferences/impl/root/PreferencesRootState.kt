@@ -18,7 +18,13 @@ import io.element.android.libraries.designsystem.components.preferences.Dropdown
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarMessage
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.ui.components.switchaccount.OtherAccount
+import io.element.android.libraries.omnia.OmniaAdSettings
+import io.element.android.libraries.omnia.OmniaGeminiKeyTest
+import io.element.android.libraries.omnia.OmniaGifKeyStatus
+import io.element.android.libraries.omnia.OmniaHiddenAd
+import io.element.android.libraries.omnia.OmniaSyncedThemes
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 data class PreferencesRootState(
     val myUser: MatrixUser,
@@ -37,6 +43,19 @@ data class PreferencesRootState(
     val showLocationSettings: Boolean,
     val snackbarMessage: SnackbarMessage?,
     val eventSink: (PreferencesRootEvent) -> Unit,
+    // Omnia: ad blocking's settings and the ads hidden lately.
+    val omniaAdSettings: OmniaAdSettings = OmniaAdSettings(),
+    val omniaRecentlyHiddenAds: ImmutableList<OmniaHiddenAd> = persistentListOf(),
+    // Omnia: whether a Gemini key is set for translation.
+    val omniaHasGeminiKey: Boolean = false,
+    // Omnia: the imported VS Code themes, synced between devices (null in previews).
+    val omniaSyncedThemes: OmniaSyncedThemes? = null,
+    val omniaGeminiKeyTest: OmniaGeminiKeyTest? = null,
+    // Omnia: whether link preview cards are shown under links in chats.
+    val omniaLinkPreviews: Boolean = true,
+    // Omnia: where the GIF picker's KLIPY key comes from, and whether the user saved one.
+    val omniaGifKeyStatus: OmniaGifKeyStatus = OmniaGifKeyStatus.NotSet,
+    val omniaHasSavedGifKey: Boolean = false,
 )
 
 enum class ThemeOption : DropdownOption {

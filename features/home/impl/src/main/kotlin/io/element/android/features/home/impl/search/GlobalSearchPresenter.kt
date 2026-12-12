@@ -52,6 +52,13 @@ import io.element.android.libraries.matrix.api.timeline.item.event.VoiceMessageT
 import io.element.android.libraries.matrix.api.timeline.item.event.isMediaContent
 import io.element.android.libraries.matrix.ui.components.AttachmentThumbnailType
 import io.element.android.libraries.matrix.ui.messages.toPlainText
+import io.element.android.libraries.omnia.OmniaChatOverrides
+import io.element.android.libraries.omnia.OmniaFolders
+import io.element.android.libraries.omnia.OmniaHidden
+import io.element.android.libraries.omnia.OmniaMergedChats
+import io.element.android.libraries.omnia.OmniaServerSearch
+import io.element.android.libraries.omnia.isBridgeNoise
+import io.element.android.libraries.omnia.withOmniaServerSearch
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -77,6 +84,14 @@ class GlobalSearchPresenter(
     private val coroutineDispatchers: CoroutineDispatchers,
     private val matrixClient: MatrixClient,
     private val searchHistoryStore: SearchHistoryStore,
+    // Omnia: hidden chats' messages don't show in search.
+    private val omniaHidden: OmniaHidden,
+    private val omniaFolders: OmniaFolders,
+    private val omniaMergedChats: OmniaMergedChats,
+    // Omnia: results show the chat's own name and photo.
+    private val omniaChatOverrides: OmniaChatOverrides,
+    // Omnia: the server's search covers unencrypted chats' whole history.
+    private val omniaServerSearch: OmniaServerSearch,
 ) : Presenter<GlobalSearchState> {
     @Composable
     override fun present(): GlobalSearchState {
@@ -90,7 +105,11 @@ class GlobalSearchPresenter(
         var isSearchActive by remember { mutableStateOf(false) }
         var searchResults: AsyncData<GlobalSearchResults> by remember { mutableStateOf(AsyncData.Uninitialized) }
         var currentTarget: GlobalSearchTarget by remember { mutableStateOf(GlobalSearchTarget.ROOMS) }
-        val currentMessageSearch: MessageSearch = remember { messageSearchService.createMessageSearch(scope = coroutineScope) }
+        val currentMessageSearch: MessageSearch = remember {
+            messageSearchService.createMessageSearch(scope = coroutineScope).withOmniaServerSearch(omniaServerSearch, coroutineScope)
+        }
+        // Omnia
+        var hasSearchedMessages by remember { mutableStateOf(false) }
         var showLearnMoreBottomSheet by rememberSaveable { mutableStateOf(false) }
 
         StartSearchBackfillWhenVisible(isEnabled = isEnabled, isSearchActive = isSearchActive)
@@ -101,8 +120,12 @@ class GlobalSearchPresenter(
                     when (result) {
                         is SearchHistoryResult.Query -> SearchHistoryListItem.Query(term = result.term)
                         is SearchHistoryResult.Room -> {
-                            val roomInfo = matrixClient.getRoomInfo(result.roomId).getOrNull() ?: return@mapNotNull null
-                            SearchHistoryListItem.Room(roomId = result.roomId, roomInfo = roomInfo)
+                            // Omnia: a secondary room of a merged chat opens the merged chat's main room.
+                            val openRoomId = omniaMergedChats.roomsMergedWith(result.roomId).firstOrNull() ?: result.roomId
+                            val roomInfo = matrixClient.getRoomInfo(openRoomId).getOrNull()
+                                ?.withOmniaChatOverride()
+                                ?: return@mapNotNull null
+                            SearchHistoryListItem.Room(roomId = openRoomId, roomInfo = roomInfo)
                         }
                     }
                 }
@@ -128,9 +151,14 @@ class GlobalSearchPresenter(
                 )
             }
             // Apply the query to the message search too
-            launch {
-                currentMessageSearch.setQuery(queryState.text.toString())
-                    .onFailure { Timber.e(it, "Could not set query for message search") }
+            // Omnia: not the empty query the presenter starts with: the SDK's search for it took ~2 s of CPU on every
+            // app start, before anything was searched for. A cleared query is still sent, to clear the results.
+            if (queryState.text.isNotEmpty() || hasSearchedMessages) {
+                hasSearchedMessages = true
+                launch {
+                    currentMessageSearch.setQuery(queryState.text.toString())
+                        .onFailure { Timber.e(it, "Could not set query for message search") }
+                }
             }
         }
 
@@ -170,9 +198,14 @@ class GlobalSearchPresenter(
 
                         // Try processing the results in parallel to speed up the processing time, since we have to wait until we get the room info for each
                         // result, which can be slow if we have a lot of results. The original order is kept by using `awaitAll()`.
-                        val mappedResults = results.map { result ->
+                        // Omnia: bridge housekeeping and ads are hidden in the chats, the chat previews and the notifications, so they
+                        // don't show in the search results either.
+                        val visibleResults = results.filterNot { isBridgeNoise(it.senderId, it.content) }
+                        val mappedResults = visibleResults.map { result ->
                             async(coroutineDispatchers.computation) {
-                                val roomInfo = matrixClient.getRoomInfo(result.roomId).getOrNull() ?: return@async null
+                                val roomInfo = matrixClient.getRoomInfo(result.roomId).getOrNull()
+                                    ?.withOmniaChatOverride()
+                                    ?: return@async null
                                 val formattedTimestamp = dateFormatter.format(
                                     timestamp = result.timestamp,
                                     mode = DateFormatterMode.TimeOrDate,
@@ -188,6 +221,10 @@ class GlobalSearchPresenter(
                         }
                             .awaitAll()
                             .mapNotNull { it }
+                            .filterNot { item ->
+                                val roomIds = OmniaMergedChats.roomsMergedWith(omniaMergedChats.chats.value, item.roomId).ifEmpty { listOf(item.roomId) }
+                                OmniaHidden.isHidden(omniaHidden.hidden.value, omniaFolders.folders.value, roomIds)
+                            }
 
                         searchResults = when {
                             queryState.text.isEmpty() -> AsyncData.Uninitialized
@@ -246,7 +283,8 @@ class GlobalSearchPresenter(
                     }
                 }
                 is GlobalSearchEvent.SaveRoomToHistory -> coroutineScope.launch {
-                    searchHistoryStore.add(SearchHistoryResult.Room(event.roomId))
+                    val mainRoomId = omniaMergedChats.roomsMergedWith(event.roomId).firstOrNull() ?: event.roomId
+                    searchHistoryStore.add(SearchHistoryResult.Room(mainRoomId))
                 }
                 is GlobalSearchEvent.SearchHistoryResultSelected -> {
                     when (event.resultItem) {
@@ -306,11 +344,13 @@ class GlobalSearchPresenter(
             ),
             isDmRoom = false,
         )
+        val openRoomId = omniaMergedChats.roomsMergedWith(result.roomId).firstOrNull() ?: result.roomId
         return MessageSearchListItem.Message(
             messageSearchResult = result,
             body = body?.toString().orEmpty(),
             formattedTimestamp = formattedTimestamp,
             roomInfo = roomInfo,
+            openRoomId = openRoomId,
         )
     }
 
@@ -401,11 +441,20 @@ class GlobalSearchPresenter(
             blurhash = blurhash
         )
 
+        val openRoomId = omniaMergedChats.roomsMergedWith(result.roomId).firstOrNull() ?: result.roomId
         return MessageSearchListItem.Media(
             messageSearchResult = result,
             mediaContent = mediaContent,
             formattedTimestamp = formattedTimestamp,
             roomInfo = roomInfo,
+            openRoomId = openRoomId,
         )
+    }
+
+    /** Omnia: the room with the name and photo the owner gave its chat (keyed by the merged chat's main room). */
+    private fun RoomInfo.withOmniaChatOverride(): RoomInfo {
+        val mainRoom = omniaMergedChats.roomsMergedWith(id).firstOrNull() ?: id
+        val override = omniaChatOverrides.overrides.value[mainRoom] ?: return this
+        return copy(name = override.name ?: name, avatarUrl = override.avatar ?: avatarUrl)
     }
 }

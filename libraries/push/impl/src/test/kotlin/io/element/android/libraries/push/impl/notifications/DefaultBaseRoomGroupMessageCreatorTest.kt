@@ -9,12 +9,15 @@
 package io.element.android.libraries.push.impl.notifications
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.google.common.truth.Truth.assertThat
 import io.element.android.appconfig.NotificationConfig
 import io.element.android.features.enterprise.api.EnterpriseService
 import io.element.android.features.enterprise.test.FakeEnterpriseService
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.A_TIMESTAMP
@@ -28,6 +31,7 @@ import io.element.android.libraries.push.impl.notifications.factories.QUICK_REPL
 import io.element.android.libraries.push.impl.notifications.factories.aNotificationAccountParams
 import io.element.android.libraries.push.impl.notifications.factories.createNotificationCreator
 import io.element.android.libraries.push.impl.notifications.fixtures.aNotifiableMessageEvent
+import io.element.android.libraries.push.impl.omnia.OmniaConversationShortcuts
 import io.element.android.services.toolbox.api.sdk.BuildVersionSdkIntProvider
 import io.element.android.services.toolbox.impl.strings.AndroidStringProvider
 import io.element.android.services.toolbox.test.sdk.FakeBuildVersionSdkIntProvider
@@ -199,6 +203,29 @@ class DefaultBaseRoomGroupMessageCreatorTest : RobolectricTest() {
     }
 
     @Test
+    fun `test createRoomMessage without a room avatar uses the latest sender's picture`() = runTest {
+        val fakeImageLoader = FakeImageLoader()
+        val sut = createRoomGroupMessageCreator(sdkIntProvider = FakeBuildVersionSdkIntProvider(Build.VERSION_CODES.O))
+        sut.createRoomMessage(
+            notificationAccountParams = aNotificationAccountParams(),
+            events = listOf(
+                aNotifiableMessageEvent(timestamp = A_TIMESTAMP).copy(senderAvatarPath = A_USER_AVATAR_1),
+                aNotifiableMessageEvent(timestamp = A_TIMESTAMP + 10).copy(senderAvatarPath = A_USER_AVATAR_2),
+            ),
+            roomId = A_ROOM_ID,
+            imageLoader = fakeImageLoader,
+            existingNotification = null,
+            threadId = null,
+        )
+        assertThat(fakeImageLoader.getExecutedRequestsData()).containsExactly(
+            MediaRequestData(
+                source = MediaSource(url = A_USER_AVATAR_2),
+                kind = MediaRequestData.Kind.Thumbnail(AVATAR_THUMBNAIL_SIZE_IN_PIXEL)
+            )
+        )
+    }
+
+    @Test
     fun `test createRoomMessage with two Events`() = runTest {
         val sut = createRoomGroupMessageCreator()
         val fakeImageLoader = FakeImageLoader()
@@ -292,5 +319,8 @@ fun createRoomGroupMessageCreator(
         bitmapLoader = bitmapLoader,
         stringProvider = AndroidStringProvider(context.resources),
         roomSharedWithOtherAccountChecker = roomSharedWithOtherAccountChecker,
+        omniaConversationShortcuts = object : OmniaConversationShortcuts {
+            override suspend fun ensure(sessionId: SessionId, roomId: RoomId, name: String, isDirect: Boolean, icon: Bitmap?, iconKey: String?) = Unit
+        },
     )
 }

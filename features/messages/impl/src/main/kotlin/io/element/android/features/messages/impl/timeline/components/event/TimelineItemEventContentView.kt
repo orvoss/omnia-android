@@ -26,6 +26,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.messages.impl.omnia.LocalOmniaReels
+import io.element.android.features.messages.impl.omnia.LocalOmniaTranslations
+import io.element.android.features.messages.impl.omnia.OmniaCallLogView
+import io.element.android.features.messages.impl.omnia.OmniaTranslatedText
+import io.element.android.features.messages.impl.omnia.OmniaTranslatingText
+import io.element.android.features.messages.impl.omnia.omniaLinksIn
 import io.element.android.features.messages.impl.timeline.LocalTimelineEventRendererConfig
 import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.di.LocalTimelineItemPresenterFactories
@@ -39,6 +45,7 @@ import io.element.android.features.messages.impl.timeline.model.event.TimelineIt
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemImageContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLegacyCallInviteContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLocationContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemNoticeContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemPollContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRedactedContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRtcNotificationContent
@@ -64,6 +71,7 @@ import io.element.android.libraries.matrix.ui.media.contentvalidation.InvalidCon
 import io.element.android.libraries.matrix.ui.media.contentvalidation.NotFoundContentView
 import io.element.android.libraries.matrix.ui.media.contentvalidation.collectOverallState
 import io.element.android.libraries.matrix.ui.media.contentvalidation.rememberEventContentValidationState
+import io.element.android.libraries.omnia.isOnlyReelLink
 import io.element.android.libraries.textcomposer.ElementRichTextEditorStyle
 import io.element.android.libraries.ui.common.layout.ContentAvoidingLayout
 import io.element.android.libraries.ui.common.layout.ContentAvoidingLayoutData
@@ -84,6 +92,8 @@ fun TimelineItemEventContentView(
     eventSink: (TimelineEvent.TimelineItemEvent) -> Unit,
     modifier: Modifier = Modifier,
     onContentLayoutChange: (ContentAvoidingLayoutData) -> Unit = {},
+    // Omnia: whether the user sent the message (a call card says "Call again" on their own calls).
+    isMine: Boolean = false,
 ) {
     val hideMediaContent = remember(eventId, timelineProtectionState.protectionState) {
         timelineProtectionState.hideMediaContent(eventId)
@@ -104,7 +114,8 @@ fun TimelineItemEventContentView(
     }
 
     val caption = content.captionOrNull()
-    val showCaption = caption != null && content !is TimelineItemStickerContent && content !is TimelineItemVoiceContent
+    // Omnia: not when it's only a reel's link (the preview's play button opens it).
+    val showCaption = caption != null && content !is TimelineItemStickerContent && content !is TimelineItemVoiceContent && !isOnlyReelLink(caption)
     // If a caption is added, it will be used to get the free space for the overlay, so we don't need to add onContentLayoutChange to the actual content
     val calculatedOnContentLayoutChange = remember(onContentLayoutChange, showCaption) {
         if (showCaption) {
@@ -146,6 +157,8 @@ fun TimelineItemEventContentView(
                     content = content,
                     onContentLayoutChange = calculatedOnContentLayoutChange,
                 )
+                // Omnia: a Messenger or Instagram call is drawn as one.
+                is TimelineItemNoticeContent if content.omniaCall != null -> OmniaCallLogView(content.omniaCall, isMine = isMine)
                 is TimelineItemTextBasedContent -> TimelineItemTextView(
                     content = content,
                     onLinkClick = onLinkClick,
@@ -170,6 +183,7 @@ fun TimelineItemEventContentView(
                         onLongClick = onLongClick,
                         onShowContentClick = onShowContentClick,
                         contentValidationState = contentValidationState,
+                        omniaReelLoading = eventId != null && eventId in LocalOmniaReels.current?.resolving.orEmpty(),
                     )
                 }
                 is TimelineItemStickerContent -> {
@@ -285,6 +299,24 @@ private fun CaptionView(
     onContentLayoutChange: (ContentAvoidingLayoutData) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Omnia: a translated chat shows the caption's translation.
+    val omniaTranslation = LocalOmniaTranslations.current
+    val omniaOnTextLayout = ContentAvoidingLayout.measureLastTextLine(onContentLayoutChange = onContentLayoutChange)
+    omniaTranslation?.translations?.get(caption)?.let { translated ->
+        OmniaTranslatedText(
+            translation = translated,
+            onTextLayout = omniaOnTextLayout,
+            modifier = modifier,
+            links = remember(formattedCaption, caption) { omniaLinksIn(formattedCaption, caption) },
+            onLinkClick = onLinkClick,
+            onLinkLongClick = onLinkLongClick,
+        )
+        return
+    }
+    if (omniaTranslation != null && caption in omniaTranslation.pending) {
+        OmniaTranslatingText(original = caption, onTextLayout = omniaOnTextLayout, modifier = modifier)
+        return
+    }
     // When the new timeline event renderer is enabled and the caption has a parsed tree, render it
     // natively with Compose. Otherwise fall back to the legacy rich text editor view below.
     if (LocalTimelineEventRendererConfig.current.isComposeRendererEnabled && captionTree != null) {

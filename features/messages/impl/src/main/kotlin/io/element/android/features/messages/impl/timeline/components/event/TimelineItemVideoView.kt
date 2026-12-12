@@ -13,7 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +37,7 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.element.android.compound.tokens.generated.CompoundIcons
+import io.element.android.features.messages.impl.omnia.omniaLoadedAspectRatio
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVideoContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVideoContentPreviewParam
 import io.element.android.features.messages.impl.timeline.model.event.aTimelineItemVideoContent
@@ -82,9 +83,11 @@ fun TimelineItemVideoView(
 
         val eventContentValidation by contentValidationState.collectOverallState()
         val isContentBeingValidated = !eventContentValidation.isValidated()
+        // Omnia: the picture's own shape when the event's is wrong, so it fills the bubble.
+        var omniaLoadedRatio by remember { mutableStateOf<Float?>(null) }
         TimelineItemAspectRatioBox(
             modifier = containerModifier.blurHashBackground(content.blurHash, alpha = 0.9f),
-            aspectRatio = coerceRatioWhenHidingContent(content.aspectRatio, hideMediaContent),
+            aspectRatio = coerceRatioWhenHidingContent(omniaLoadedRatio ?: content.aspectRatio, hideMediaContent),
             contentAlignment = Alignment.Center,
         ) {
             ProtectedView(
@@ -94,7 +97,7 @@ fun TimelineItemVideoView(
                 var isLoaded by remember { mutableStateOf(false) }
                 AsyncImage(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .fillMaxSize() // Omnia: fills the box (was fillMaxWidth: bands of bubble colour)
                         .then(if (isLoaded) Modifier.background(Color.White) else Modifier)
                         .then(
                             if (!isTalkbackActive && onContentClick != null) {
@@ -121,6 +124,7 @@ fun TimelineItemVideoView(
                     alignment = Alignment.Center,
                     contentDescription = description,
                     onState = { state ->
+                        omniaLoadedAspectRatio(state, content.aspectRatio)?.let { omniaLoadedRatio = it }
                         val url = content.thumbnailSource?.safeUrl
                         if (url != null) {
                             handleAsyncImageStateChange(

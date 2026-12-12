@@ -9,9 +9,10 @@
 package config
 
 object BuildTimeConfig {
-    const val APPLICATION_ID = "io.element.android.x"
-    const val APPLICATION_NAME = "Element X"
-    val METADATA_HOST_REVERSED: String? = null
+    // Omnia: own package ID so it installs next to Element X, and its own name.
+    const val APPLICATION_ID = "com.orvos.omnia"
+    const val APPLICATION_NAME = "omnia" // Omnia: always written in lowercase.
+    val METADATA_HOST_REVERSED: String? = "com.orvos.omnia"
     val OAUTH_CLIENT_URL_PATH: String? = "apps/android"
     val URL_WEBSITE: String? = null
     val URL_LOGO: String? = null
@@ -28,12 +29,14 @@ object BuildTimeConfig {
     val SERVICES_SENTRY_DSN: String? = null
     val SERVICES_SENTRY_DSN_RUST: String? = null
     val BUG_REPORT_URL: String? = null
-    val BUG_REPORT_APP_NAME: String? = null
+    // Omnia: bug reports go to omnia's own server (DefaultEnterpriseService.bugReportUrlFlow), labelled with this app name.
+    val BUG_REPORT_APP_NAME: String? = "omnia-android"
     const val PUSH_CONFIG_INCLUDE_FIREBASE: Boolean = true
     const val PUSH_CONFIG_INCLUDE_UNIFIED_PUSH: Boolean = true
     val PUSHER_APP_ID_RELEASE: String? = null
     val PUSHER_APP_ID_DEBUG: String? = null
     val PUSHER_APP_ID_NIGHTLY: String? = null
-    const val ELEMENT_LINKS_ENABLED: Boolean = true
+    // Omnia: don't claim Element's app.element.io / mobile.element.io web links.
+    const val ELEMENT_LINKS_ENABLED: Boolean = false
     const val ELEMENT_MOBILE_LINK_PATH: String = "/element/"
 }

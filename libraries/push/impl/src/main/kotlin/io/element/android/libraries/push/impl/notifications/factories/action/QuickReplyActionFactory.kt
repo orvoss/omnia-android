@@ -37,11 +37,11 @@ class QuickReplyActionFactory(
     private val stringProvider: StringProvider,
     private val clock: SystemClock,
 ) {
-    fun create(roomInfo: RoomEventGroupInfo, eventId: EventId?, threadId: ThreadId?): NotificationCompat.Action? {
+    fun create(roomInfo: RoomEventGroupInfo, eventId: EventId?, threadId: ThreadId?, omniaReplyRoomId: RoomId? = null): NotificationCompat.Action? {
         if (!NotificationConfig.SHOW_QUICK_REPLY_ACTION) return null
         val sessionId = roomInfo.sessionId
         val roomId = roomInfo.roomId
-        val replyPendingIntent = buildQuickReplyIntent(sessionId, roomId, eventId, threadId)
+        val replyPendingIntent = buildQuickReplyIntent(sessionId, roomId, eventId, threadId, omniaReplyRoomId)
         val remoteInput = RemoteInput.Builder(NotificationBroadcastReceiver.KEY_TEXT_REPLY)
             .setLabel(stringProvider.getString(R.string.notification_room_action_quick_reply))
             .build()
@@ -69,6 +69,7 @@ class QuickReplyActionFactory(
         roomId: RoomId,
         eventId: EventId?,
         threadId: ThreadId?,
+        omniaReplyRoomId: RoomId? = null,
     ): PendingIntent {
         val intent = Intent(context, NotificationBroadcastReceiver::class.java)
         intent.action = actionIds.smartReply
@@ -77,6 +78,7 @@ class QuickReplyActionFactory(
         intent.putExtra(NotificationBroadcastReceiver.KEY_ROOM_ID, roomId.value)
         eventId?.let { intent.putExtra(NotificationBroadcastReceiver.KEY_EVENT_ID, it.value) }
         threadId?.let { intent.putExtra(NotificationBroadcastReceiver.KEY_THREAD_ID, it.value) }
+        omniaReplyRoomId?.let { intent.putExtra(NotificationBroadcastReceiver.KEY_OMNIA_REPLY_ROOM_ID, it.value) }
 
         return PendingIntent.getBroadcast(
             context,

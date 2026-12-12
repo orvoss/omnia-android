@@ -24,7 +24,9 @@ import io.element.android.libraries.matrix.api.linknewdevice.LinkDesktopHandler
 import io.element.android.libraries.matrix.api.linknewdevice.LinkMobileHandler
 import io.element.android.libraries.matrix.api.media.MatrixMediaLoader
 import io.element.android.libraries.matrix.api.media.MediaPreviewService
+import io.element.android.libraries.matrix.api.notification.LoadedRoomEvent
 import io.element.android.libraries.matrix.api.notification.NotificationService
+import io.element.android.libraries.matrix.api.notification.SyncedRoomReaction
 import io.element.android.libraries.matrix.api.notificationsettings.NotificationSettingsService
 import io.element.android.libraries.matrix.api.oauth.AccountManagementAction
 import io.element.android.libraries.matrix.api.paths.SessionPaths
@@ -45,6 +47,7 @@ import io.element.android.libraries.matrix.api.search.SearchBackfillService
 import io.element.android.libraries.matrix.api.spaces.SpaceService
 import io.element.android.libraries.matrix.api.sync.SyncService
 import io.element.android.libraries.matrix.api.timeline.Timeline
+import io.element.android.libraries.matrix.api.todevice.CustomToDeviceMessage
 import io.element.android.libraries.matrix.api.user.MatrixSearchUserResults
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.api.user.UserStatus
@@ -53,6 +56,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import java.util.Optional
 
 /**
@@ -465,6 +469,33 @@ interface MatrixClient : ClientUrlContentFetcher {
      * @param content the new content, as a raw JSON object.
      */
     suspend fun setAccountData(eventType: String, content: String): Result<Unit>
+
+    /**
+     * Omnia: the to-device messages of the given types that sync brings from now on, unencrypted ones included.
+     * omnia's server sends one when omnia's account data changes, which the SDK can't observe itself.
+     */
+    fun customToDeviceMessages(eventTypes: List<String>): Flow<CustomToDeviceMessage> = emptyFlow()
+
+    /**
+     * Omnia: decrypted `m.reaction` events arriving through sync for [roomId], used for local reaction notifications
+     * in encrypted rooms.
+     */
+    fun observeRoomReactions(roomId: RoomId): Flow<SyncedRoomReaction> = emptyFlow()
+
+    /**
+     * Omnia: loads or fetches [eventId] in [roomId], decrypted by the SDK, or null if the room isn't known locally.
+     */
+    suspend fun loadRoomEvent(roomId: RoomId, eventId: EventId): Result<LoadedRoomEvent?> = Result.success(null)
+
+    /**
+     * Omnia: users currently typing in [roomId] (excluding this session), without building a room timeline.
+     */
+    fun observeRoomTypingMembers(roomId: RoomId): Flow<List<UserId>> = emptyFlow()
+
+    /**
+     * Omnia: display name of [userId] in [roomId], without building a room timeline.
+     */
+    suspend fun getRoomMemberDisplayName(roomId: RoomId, userId: UserId): Result<String?> = Result.success(null)
 
     /**
      * Marks the room with the provided [roomId] as read, sending a fully read receipt for [eventId].

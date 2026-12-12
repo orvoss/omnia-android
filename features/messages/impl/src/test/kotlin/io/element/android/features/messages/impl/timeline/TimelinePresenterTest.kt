@@ -17,10 +17,12 @@ import io.element.android.features.messages.impl.crypto.sendfailure.resolve.Reso
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.aResolveVerifiedUserSendFailureState
 import io.element.android.features.messages.impl.fixtures.aMessageEvent
 import io.element.android.features.messages.impl.fixtures.aTimelineItemsFactoryCreator
+import io.element.android.features.messages.impl.omnia.OmniaTimelineInputs
 import io.element.android.features.messages.impl.timeline.components.MessageShieldData
 import io.element.android.features.messages.impl.timeline.components.aCriticalShield
 import io.element.android.features.messages.impl.timeline.model.NewEventState
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
+import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemDaySeparatorModel
 import io.element.android.features.messages.impl.timeline.protection.TimelineProtectionState
 import io.element.android.features.messages.impl.timeline.protection.aTimelineProtectionState
 import io.element.android.features.messages.impl.timeline.sendfailure.SendFailureDialogState
@@ -74,6 +76,8 @@ import io.element.android.libraries.matrix.test.timeline.aRedactedContent
 import io.element.android.libraries.matrix.test.timeline.anEventTimelineItem
 import io.element.android.libraries.matrix.test.timeline.item.event.aRoomMembershipContent
 import io.element.android.libraries.matrix.ui.components.aMatrixUserList
+import io.element.android.libraries.omnia.OmniaServerDeletedMessages
+import io.element.android.libraries.omnia.OmniaTelegramExtras
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.MessageTextSize
 import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
@@ -197,7 +201,7 @@ class TimelinePresenterTest {
         val timeline = FakeTimeline(
             timelineItems = flowOf(
                 listOf(
-                    MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem())
+                    MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem(content = aMessageContent()))
                 )
             ),
             markAsReadResult = markAsReadResult,
@@ -232,7 +236,7 @@ class TimelinePresenterTest {
         val timeline = FakeTimeline(
             timelineItems = flowOf(
                 listOf(
-                    MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem()),
+                    MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem(content = aMessageContent())),
                     MatrixTimelineItem.Event(
                         uniqueId = A_UNIQUE_ID_2,
                         event = anEventTimelineItem(
@@ -267,7 +271,7 @@ class TimelinePresenterTest {
         val timeline = FakeTimeline(
             timelineItems = flowOf(
                 listOf(
-                    MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem()),
+                    MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem(content = aMessageContent())),
                     MatrixTimelineItem.Event(
                         uniqueId = A_UNIQUE_ID_2,
                         event = anEventTimelineItem(
@@ -307,7 +311,7 @@ class TimelinePresenterTest {
         val timeline = FakeTimeline(
             timelineItems = flowOf(
                 listOf(
-                    MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem()),
+                    MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem(content = aMessageContent())),
                     MatrixTimelineItem.Event(
                         uniqueId = A_UNIQUE_ID_2,
                         event = anEventTimelineItem(
@@ -373,13 +377,13 @@ class TimelinePresenterTest {
             timelineItems.emit(
                 listOf(MatrixTimelineItem.Event(UniqueId("0"), anEventTimelineItem(content = aMessageContent())))
             )
-            consumeItemsUntilPredicate { it.timelineItems.size == 1 }
+            consumeItemsUntilPredicate { it.timelineItems.withoutOmniaDividers().size == 1 }
             // Mimics sending a message, and assert newEventState is FromMe
             timelineItems.getAndUpdate { items ->
                 val event = anEventTimelineItem(content = aMessageContent(), isOwn = true)
                 items + listOf(MatrixTimelineItem.Event(UniqueId("1"), event))
             }
-            consumeItemsUntilPredicate { it.timelineItems.size == 2 }
+            consumeItemsUntilPredicate { it.timelineItems.withoutOmniaDividers().size == 2 }
             awaitLastSequentialItem().also { state ->
                 assertThat(state.newEventState).isEqualTo(NewEventState.FromMe)
             }
@@ -388,7 +392,7 @@ class TimelinePresenterTest {
                 val event = anEventTimelineItem(content = aMessageContent())
                 items + listOf(MatrixTimelineItem.Event(UniqueId("2"), event))
             }
-            consumeItemsUntilPredicate { it.timelineItems.size == 3 }
+            consumeItemsUntilPredicate { it.timelineItems.withoutOmniaDividers().size == 3 }
 
             // Scroll to bottom to clear previous FromMe
             initialState.eventSink.invoke(TimelineEvent.OnScrollFinished(0))
@@ -400,7 +404,7 @@ class TimelinePresenterTest {
                 val event = anEventTimelineItem(content = aMessageContent())
                 items + listOf(MatrixTimelineItem.Event(UniqueId("3"), event))
             }
-            consumeItemsUntilPredicate { it.timelineItems.size == 4 }
+            consumeItemsUntilPredicate { it.timelineItems.withoutOmniaDividers().size == 4 }
             awaitLastSequentialItem().also { state ->
                 assertThat(state.newEventState).isEqualTo(NewEventState.FromOther)
             }
@@ -454,7 +458,7 @@ class TimelinePresenterTest {
                 )
             )
             consumeItemsUntilPredicate {
-                it.timelineItems.size == 2 && it.jumpToUnread == JumpToUnreadState.Hidden
+                it.timelineItems.withoutOmniaDividers().size == 2 && it.jumpToUnread == JumpToUnreadState.Hidden
             }.last().also { state ->
                 assertThat(state.jumpToUnread).isEqualTo(JumpToUnreadState.Hidden)
             }
@@ -479,7 +483,7 @@ class TimelinePresenterTest {
                     MatrixTimelineItem.Event(UniqueId("msg-newest"), anEventTimelineItem(content = aMessageContent())),
                 )
             )
-            consumeItemsUntilPredicate { it.timelineItems.size == 3 }.last().also { state ->
+            consumeItemsUntilPredicate { it.timelineItems.withoutOmniaDividers().size == 3 }.last().also { state ->
                 assertThat(state.displayJumpToUnread).isFalse()
                 assertThat(state.jumpToUnread).isEqualTo(JumpToUnreadState.Hidden)
             }
@@ -499,7 +503,7 @@ class TimelinePresenterTest {
             timelineItems.emit(
                 listOf(MatrixTimelineItem.Event(UniqueId("seed"), anEventTimelineItem(content = aMessageContent())))
             )
-            consumeItemsUntilPredicate { it.timelineItems.size == 1 }
+            consumeItemsUntilPredicate { it.timelineItems.withoutOmniaDividers().size == 1 }
             timelineItems.getAndUpdate { items ->
                 items + listOf(MatrixTimelineItem.Event(UniqueId("1"), anEventTimelineItem(content = aMessageContent())))
             }
@@ -523,7 +527,7 @@ class TimelinePresenterTest {
             timelineItems.emit(
                 listOf(MatrixTimelineItem.Event(UniqueId("seed"), anEventTimelineItem(content = aMessageContent())))
             )
-            consumeItemsUntilPredicate { it.timelineItems.size == 1 }
+            consumeItemsUntilPredicate { it.timelineItems.withoutOmniaDividers().size == 1 }
             timelineItems.getAndUpdate { items ->
                 items + listOf(MatrixTimelineItem.Event(UniqueId("1"), anEventTimelineItem(content = aMessageContent())))
             }
@@ -546,7 +550,7 @@ class TimelinePresenterTest {
             timelineItems.emit(
                 listOf(MatrixTimelineItem.Event(UniqueId("seed"), anEventTimelineItem(content = aMessageContent())))
             )
-            consumeItemsUntilPredicate { it.timelineItems.size == 1 }
+            consumeItemsUntilPredicate { it.timelineItems.withoutOmniaDividers().size == 1 }
             // First, an event from another user moves us to FromOther.
             timelineItems.getAndUpdate { items ->
                 items + listOf(MatrixTimelineItem.Event(UniqueId("1"), anEventTimelineItem(content = aMessageContent())))
@@ -575,7 +579,7 @@ class TimelinePresenterTest {
             timelineItems.emit(
                 listOf(MatrixTimelineItem.Event(UniqueId("seed"), anEventTimelineItem(content = aMessageContent())))
             )
-            consumeItemsUntilPredicate { it.timelineItems.size == 1 }
+            consumeItemsUntilPredicate { it.timelineItems.withoutOmniaDividers().size == 1 }
             timelineItems.getAndUpdate { items ->
                 items + listOf(MatrixTimelineItem.Event(UniqueId("1"), anEventTimelineItem(content = aMessageContent())))
             }
@@ -599,7 +603,7 @@ class TimelinePresenterTest {
             timelineItems.emit(
                 listOf(MatrixTimelineItem.Event(UniqueId("seed"), anEventTimelineItem(content = aMessageContent())))
             )
-            consumeItemsUntilPredicate { it.timelineItems.size == 1 }
+            consumeItemsUntilPredicate { it.timelineItems.withoutOmniaDividers().size == 1 }
             // A back-paginated event arrives. It should not flip newEventState.
             timelineItems.getAndUpdate { items ->
                 items + listOf(
@@ -609,7 +613,7 @@ class TimelinePresenterTest {
                     )
                 )
             }
-            consumeItemsUntilPredicate { it.timelineItems.size == 2 }.last().also { state ->
+            consumeItemsUntilPredicate { it.timelineItems.withoutOmniaDividers().size == 2 }.last().also { state ->
                 assertThat(state.newEventState).isEqualTo(NewEventState.None)
             }
             cancelAndIgnoreRemainingEvents()
@@ -772,7 +776,7 @@ class TimelinePresenterTest {
                     MatrixTimelineItem.Event(UniqueId("1"), anEventTimelineItem(content = aMessageContent())),
                 )
             )
-            consumeItemsUntilPredicate { it.timelineItems.size == 1 }.last().also { state ->
+            consumeItemsUntilPredicate { it.timelineItems.withoutOmniaDividers().size == 1 }.last().also { state ->
                 assertThat(state.jumpToUnread).isEqualTo(JumpToUnreadState.Hidden)
             }
             cancelAndIgnoreRemainingEvents()
@@ -831,7 +835,7 @@ class TimelinePresenterTest {
                     MatrixTimelineItem.Event(UniqueId("1"), anEventTimelineItem(content = aMessageContent())),
                 )
             )
-            consumeItemsUntilPredicate { it.timelineItems.size == 1 }.last().also { state ->
+            consumeItemsUntilPredicate { it.timelineItems.withoutOmniaDividers().size == 1 }.last().also { state ->
                 assertThat(state.jumpToUnread).isEqualTo(JumpToUnreadState.Hidden)
             }
             cancelAndIgnoreRemainingEvents()
@@ -924,8 +928,8 @@ class TimelinePresenterTest {
         )
         val presenter = createTimelinePresenter(timeline = timeline)
         presenter.test {
-            val state = consumeItemsUntilPredicate { it.timelineItems.size == 1 }.last()
-            val group = state.timelineItems.single()
+            val state = consumeItemsUntilPredicate { it.timelineItems.withoutOmniaDividers().size == 1 }.last()
+            val group = state.timelineItems.withoutOmniaDividers().single()
             assertThat(group).isInstanceOf(TimelineItem.GroupedEvents::class.java)
             assertThat((group as TimelineItem.GroupedEvents).events).hasSize(3)
             cancelAndIgnoreRemainingEvents()
@@ -964,7 +968,7 @@ class TimelinePresenterTest {
                 ),
             )
             timelineItems.emit(
-                listOf(MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem(reactions = oneReaction)))
+                listOf(MatrixTimelineItem.Event(A_UNIQUE_ID, anEventTimelineItem(reactions = oneReaction, content = aMessageContent())))
             )
             val item = awaitItem().timelineItems.first()
             assertThat(item).isInstanceOf(TimelineItem.Event::class.java)
@@ -1055,7 +1059,7 @@ class TimelinePresenterTest {
                 listOf(
                     MatrixTimelineItem.Event(
                         uniqueId = A_UNIQUE_ID,
-                        event = anEventTimelineItem(),
+                        event = anEventTimelineItem(content = aMessageContent()),
                     )
                 )
             )
@@ -1279,7 +1283,7 @@ class TimelinePresenterTest {
                         listOf(
                             MatrixTimelineItem.Event(
                                 uniqueId = A_UNIQUE_ID,
-                                event = anEventTimelineItem(eventId = AN_EVENT_ID),
+                                event = anEventTimelineItem(eventId = AN_EVENT_ID, content = aMessageContent()),
                             )
                         )
                     )
@@ -1366,7 +1370,7 @@ class TimelinePresenterTest {
                 listOf(
                     MatrixTimelineItem.Event(
                         uniqueId = A_UNIQUE_ID,
-                        event = anEventTimelineItem(),
+                        event = anEventTimelineItem(content = aMessageContent()),
                     )
                 )
             )
@@ -1425,7 +1429,7 @@ class TimelinePresenterTest {
                 listOf(
                     MatrixTimelineItem.Event(
                         uniqueId = A_UNIQUE_ID,
-                        event = anEventTimelineItem(),
+                        event = anEventTimelineItem(content = aMessageContent()),
                     )
                 )
             )
@@ -1480,7 +1484,7 @@ class TimelinePresenterTest {
                 listOf(
                     MatrixTimelineItem.Event(
                         uniqueId = A_UNIQUE_ID,
-                        event = anEventTimelineItem(),
+                        event = anEventTimelineItem(content = aMessageContent()),
                     )
                 )
             )
@@ -1540,7 +1544,7 @@ class TimelinePresenterTest {
                 listOf(
                     MatrixTimelineItem.Event(
                         uniqueId = A_UNIQUE_ID,
-                        event = anEventTimelineItem(),
+                        event = anEventTimelineItem(content = aMessageContent()),
                     )
                 )
             )
@@ -1997,7 +2001,7 @@ class TimelinePresenterTest {
             listOf(
                 MatrixTimelineItem.Event(
                     uniqueId = A_UNIQUE_ID,
-                    event = anEventTimelineItem(eventId = AN_EVENT_ID),
+                    event = anEventTimelineItem(eventId = AN_EVENT_ID, content = aMessageContent()),
                 )
             )
         )
@@ -2078,7 +2082,15 @@ class TimelinePresenterTest {
             timelineProtectionPresenter = timelineProtectionPresenter,
                 clipboardHelper = clipboardHelper,
             toastHelper = toastHelper,
+            omniaTimeline = OmniaTimelineInputs(OmniaTelegramExtras.None, OmniaServerDeletedMessages.None),
             appPreferencesStore = appPreferencesStore,
         )
     }
+}
+
+// Omnia: arrangedForOmnia adds its own day dividers (and time-gap dividers) to every list, which upstream's item counts
+// don't expect.
+private fun List<TimelineItem>.withoutOmniaDividers(): List<TimelineItem> = filterNot { item ->
+    val model = (item as? TimelineItem.Virtual)?.model as? TimelineItemDaySeparatorModel
+    model != null && (model.omniaTime != null || model.omniaTimeGap)
 }

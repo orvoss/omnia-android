@@ -51,6 +51,9 @@ import io.element.android.libraries.mediaviewer.impl.details.MediaBottomSheetSta
 import io.element.android.libraries.mediaviewer.impl.local.LocalMediaActions
 import io.element.android.libraries.mediaviewer.impl.model.MediaPermissions
 import io.element.android.libraries.mediaviewer.impl.model.mediaPermissions
+import io.element.android.libraries.mediaviewer.impl.omnia.presentOmniaCaptionTranslations
+import io.element.android.libraries.mediaviewer.impl.omnia.withOmniaCaptions
+import io.element.android.libraries.omnia.OmniaTranslations
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -73,6 +76,8 @@ class MediaViewerPresenter(
     private val textPillificator: TextPillificator,
     private val htmlMessageParser: HtmlMessageParser,
     private val featureFlagService: FeatureFlagService,
+    // Omnia: captions shown translated, as in the chat.
+    private val omniaTranslations: OmniaTranslations,
 ) : Presenter<MediaViewerState> {
     @AssistedFactory
     fun interface Factory {
@@ -156,15 +161,15 @@ class MediaViewerPresenter(
                 }
                 is MediaViewerEvent.SaveOnDisk -> {
                     mediaBottomSheetState = MediaBottomSheetState.Hidden
-                    coroutineScope.saveOnDisk(event.data.downloadedMedia.value)
+                    coroutineScope.launch { saveOnDisk(dataSource.omniaDownloaded(event.data)) }
                 }
                 is MediaViewerEvent.Share -> {
                     mediaBottomSheetState = MediaBottomSheetState.Hidden
-                    coroutineScope.share(event.data.downloadedMedia.value)
+                    coroutineScope.launch { share(dataSource.omniaDownloaded(event.data)) }
                 }
                 is MediaViewerEvent.OpenWith -> {
                     mediaBottomSheetState = MediaBottomSheetState.Hidden
-                    coroutineScope.open(event.data.downloadedMedia.value)
+                    coroutineScope.launch { open(dataSource.omniaDownloaded(event.data)) }
                 }
                 is MediaViewerEvent.Delete -> {
                     mediaBottomSheetState = MediaBottomSheetState.Hidden
@@ -211,9 +216,11 @@ class MediaViewerPresenter(
             }
         }
 
+        // Omnia: a translated chat's captions stay translated here.
+        val omniaCaptions = presentOmniaCaptionTranslations(omniaTranslations, room.roomId.value, data.value, currentIndex.intValue)
         return MediaViewerState(
             initiallySelectedEventId = eventId,
-            listData = data.value,
+            listData = data.value.withOmniaCaptions(omniaCaptions).toImmutableList(),
             currentIndex = currentIndex.intValue,
             snackbarMessage = snackbarMessage,
             canShowInfo = inputs !is MediaViewerEntryPoint.Params.Avatar,

@@ -22,8 +22,12 @@ import io.element.android.libraries.matrix.api.ClientUrlContentFetcher
 import io.element.android.libraries.matrix.api.TemporaryMatrixClientFactory
 import io.element.android.libraries.matrix.api.accountprovider.AccountProvider
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.omnia.OmniaServer
+import io.element.android.libraries.omnia.omniaHostOf
+import io.element.android.libraries.omnia.omniaSemanticColorsFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -34,12 +38,36 @@ class DefaultEnterpriseService(
     private val temporaryMatrixClientFactory: TemporaryMatrixClientFactory,
     private val jsonProvider: JsonProvider,
     private val dispatchers: CoroutineDispatchers,
+    // Omnia: runtime server config (or a local test server in the emulator test build).
+    private val omniaServer: OmniaServer,
 ) : EnterpriseService {
+    private fun currentOmniaAccountProvider(): AccountProvider.Managed? {
+        val baseUrl = omniaServer.baseUrl.takeIf { it.isNotBlank() } ?: return null
+        val serverName = omniaServer.serverName.ifBlank { omniaHostOf(baseUrl) }
+        return AccountProvider.Managed(
+            serverName = serverName,
+            baseUrl = baseUrl,
+            // Omnia's server name may not have .well-known, so clients use the base URL.
+            canUseServerName = false,
+        )
+    }
+
     override suspend fun isEnterpriseUser(sessionId: SessionId) = false
     override suspend fun tweakMasUrl(url: String, urlContentFetcher: ClientUrlContentFetcher) = url
-    override fun accountProviderAllowList(): List<AccountProvider> = emptyList()
-    override fun canConnectToAnyAccountProvider(): Boolean = true
-    override suspend fun isAllowedToConnectToAccountProvider(accountProvider: AccountProvider) = true
+
+    // Omnia: e2e test builds stay locked to the local test server; normal builds allow entering the user's homeserver URL.
+    override fun accountProviderAllowList(): List<AccountProvider> = listOfNotNull(currentOmniaAccountProvider())
+    override fun canConnectToAnyAccountProvider(): Boolean = !omniaServer.isE2eTest
+    override suspend fun isAllowedToConnectToAccountProvider(accountProvider: AccountProvider): Boolean {
+        if (omniaServer.isE2eTest) {
+            return currentOmniaAccountProvider()?.let { accountProvider.matches(it) } == true
+        }
+        val url = accountProvider.serverNameOrBaseUrl().ensureProtocol().trimEnd('/')
+        if (url.isNotBlank()) {
+            omniaServer.configureFromUrl(url)
+        }
+        return true
+    }
     override suspend fun isElementProEnforced(serverName: String): Boolean = withContext(dispatchers.io) {
         val temporaryMatrixClient = temporaryMatrixClientFactory.create(serverName).getOrElse { return@withContext false }
         temporaryMatrixClient.use { client ->
@@ -64,14 +92,27 @@ class DefaultEnterpriseService(
     }
 
     override fun semanticColorsFlow(sessionId: SessionId?): Flow<SemanticColorsLightDark> {
-        return flowOf(SemanticColorsLightDark.default)
+        // Omnia: Omnia's purple accent instead of Element's green, or the colours picked in Settings.
+        return omniaSemanticColorsFlow()
     }
 
-    override fun firebasePushGateway(): String? = null
+    // Omnia: Firebase pushes go through omnia's own Sygnal (omnia-server `omnia fcm-setup`), not matrix.org's, which only
+    // knows Element's Firebase project.
+    override fun firebasePushGateway(): String? =
+        omniaServer.baseUrl.takeIf { it.isNotBlank() }?.let { "${it.trimEnd('/')}/_matrix/push/v1/notify" }
     override fun unifiedPushDefaultPushGateway(): String? = null
 
     override fun bugReportUrlFlow(sessionId: SessionId?): Flow<BugReportUrl> {
-        return flowOf(BugReportUrl.UseDefault)
+        // Omnia: bug and crash reports (with logs) go to omnia's own server (omnia-server `omnia rageshake-setup`), never
+        // to Element's.
+        return omniaServer.configFlow.map { config ->
+            val url = config.baseUrl.trimEnd('/')
+            if (url.isNotBlank()) {
+                BugReportUrl.Custom("$url/_omnia/rageshake/api/submit")
+            } else {
+                BugReportUrl.Disabled
+            }
+        }
     }
 
     override fun getNoisyNotificationChannelId(sessionId: SessionId): String? = null

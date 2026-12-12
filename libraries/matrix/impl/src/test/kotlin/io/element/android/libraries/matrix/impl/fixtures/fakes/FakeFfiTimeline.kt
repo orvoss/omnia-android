@@ -17,6 +17,9 @@ import org.matrix.rustcomponents.sdk.TimelineListener
 import uniffi.matrix_sdk.PaginationStatus
 
 class FakeFfiTimeline : Timeline(NoHandle) {
+    var closeCount: Int = 0
+        private set
+
     private var listener: TimelineListener? = null
     override suspend fun addListener(listener: TimelineListener): TaskHandle {
         this.listener = listener
@@ -42,4 +45,8 @@ class FakeFfiTimeline : Timeline(NoHandle) {
     }
 
     override suspend fun fetchMembers() = Unit
+
+    override fun close() {
+        closeCount++
+    }
 }

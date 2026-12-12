@@ -34,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.preferences.impl.R
+import io.element.android.features.preferences.impl.notifications.omnia.OmniaNotificationSettingsContent
 import io.element.android.libraries.androidutils.system.startNotificationSettingsIntent
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.architecture.coverage.ExcludeFromCoverage
@@ -99,16 +100,13 @@ fun NotificationSettingsView(
                 onDismissError = { state.eventSink(NotificationSettingsEvent.ClearConfigurationMismatchError) },
             )
             NotificationSettingsState.MatrixSettings.Uninitialized -> return@PreferencePage
-            is NotificationSettingsState.MatrixSettings.Valid -> NotificationSettingsContentView(
-                matrixSettings = state.matrixSettings,
+            // Omnia: omnia's own screen instead of NotificationSettingsContentView (see notifications/omnia).
+            is NotificationSettingsState.MatrixSettings.Valid -> OmniaNotificationSettingsContent(
                 state = state,
+                matrixSettings = state.matrixSettings,
                 onNotificationsEnabledChange = { state.eventSink(NotificationSettingsEvent.SetNotificationsEnabled(it)) },
                 onGroupChatsClick = { onOpenEditDefault(false) },
                 onDirectChatsClick = { onOpenEditDefault(true) },
-                onMentionNotificationsChange = { state.eventSink(NotificationSettingsEvent.SetAtRoomNotificationsEnabled(it)) },
-                // TODO We are removing the call notification toggle until support for call notifications has been added
-                // onCallsNotificationsChanged = { state.eventSink(NotificationSettingsEvent.SetCallNotificationsEnabled(it)) },
-                onInviteForMeNotificationsChange = { state.eventSink(NotificationSettingsEvent.SetInviteForMeNotificationsEnabled(it)) },
                 onTroubleshootNotificationsClick = onTroubleshootNotificationsClick,
             )
         }
@@ -121,6 +119,8 @@ fun NotificationSettingsView(
     }
 }
 
+// Omnia: no longer used by NotificationSettingsView (kept to keep upstream merges small).
+@Suppress("unused")
 @Composable
 private fun NotificationSettingsContentView(
     matrixSettings: NotificationSettingsState.MatrixSettings.Valid,
@@ -178,7 +178,7 @@ private fun NotificationSettingsContentView(
 }
 
 @Composable
-private fun SystemNotificationOffItem() {
+internal fun SystemNotificationOffItem() {
     val context = LocalContext.current
     ListItem(
         leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.NotificationsOffSolid())),
@@ -212,7 +212,7 @@ private fun MainNotificationSwitch(
 }
 
 @Composable
-private fun FullScreenPermissionNotGrantedItem(
+internal fun FullScreenPermissionNotGrantedItem(
     onClick: () -> Unit,
 ) {
     PreferenceCategory {
@@ -301,7 +301,7 @@ private fun TroubleshootCategory(
 }
 
 @Composable
-private fun AdvancedSettingsCategory(
+internal fun AdvancedSettingsCategory(
     state: NotificationSettingsState,
 ) {
     PreferenceCategory(title = stringResource(id = CommonStrings.common_advanced_settings)) {
@@ -416,7 +416,7 @@ private fun SoundsPreferenceCategory(state: NotificationSettingsState) {
 }
 
 @Composable
-private fun MessageSoundDialog(state: NotificationSettingsState) {
+internal fun MessageSoundDialog(state: NotificationSettingsState) {
     val initialSelection = when (state.messageSound.sound) {
         NotificationSound.ElementDefault -> 0
         NotificationSound.ElementFade -> 1
@@ -492,7 +492,7 @@ private fun CallRingtoneDialog(state: NotificationSettingsState) {
 }
 
 @Composable
-private fun SoundCopyErrorRow(
+internal fun SoundCopyErrorRow(
     onDismissClick: () -> Unit,
 ) {
     ListItem(
@@ -518,7 +518,7 @@ private fun SoundCopyErrorRow(
 }
 
 @Composable
-private fun rememberSoundPickerOnClick(
+internal fun rememberSoundPickerOnClick(
     type: Int,
     current: NotificationSound,
     defaultUri: Uri,
@@ -545,7 +545,7 @@ private fun rememberSoundPickerOnClick(
 
 @Composable
 @ReadOnlyComposable
-private fun getTitleForRoomNotificationMode(mode: RoomNotificationMode?) =
+internal fun getTitleForRoomNotificationMode(mode: RoomNotificationMode?) =
     when (mode) {
         RoomNotificationMode.ALL_MESSAGES -> stringResource(id = R.string.screen_notification_settings_edit_mode_all_messages)
         RoomNotificationMode.MENTIONS_AND_KEYWORDS_ONLY -> stringResource(id = R.string.screen_notification_settings_edit_mode_mentions_and_keywords)

@@ -32,7 +32,8 @@ class DefaultApplicationInfoLogger(
         val date = SimpleDateFormat("MM-dd HH:mm:ss.SSSZ", Locale.US).format(Date())
         listOf(
             " Application version: $appVersion",
-            " Element X: https://github.com/element-hq/element-x-android/commit/${BuildConfig.GIT_REVISION}",
+            // Omnia: log omnia's own repository instead of Element X's.
+            " omnia    : https://github.com/orvoss/omnia-android/commit/${BuildConfig.GIT_REVISION}",
             " SDK      : https://github.com/matrix-org/matrix-rust-sdk/commit/${sdkMetadata.sdkGitSha}",
             " Local time: $date",
         )

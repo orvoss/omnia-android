@@ -14,6 +14,7 @@ import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrixmedia.api.MAX_THUMBNAIL_HEIGHT
 import io.element.android.libraries.matrixmedia.api.MAX_THUMBNAIL_WIDTH
 import io.element.android.libraries.matrixmedia.api.MediaRequestData
+import io.element.android.libraries.omnia.isOnlyReelLink
 
 data class TimelineItemImageContent(
     override val filename: String,
@@ -37,7 +38,8 @@ data class TimelineItemImageContent(
 ) : TimelineItemEventContentWithAttachment {
     override val type: String = "TimelineItemImageContent"
 
-    val showCaption = caption != null
+    // Omnia: a reel's preview shows no caption when it's only the reel's link.
+    val showCaption = caption != null && !isOnlyReelLink(caption)
 
     val thumbnailMediaRequestData: MediaRequestData by lazy {
         if (mimeType.isMimeTypeAnimatedImage()) {

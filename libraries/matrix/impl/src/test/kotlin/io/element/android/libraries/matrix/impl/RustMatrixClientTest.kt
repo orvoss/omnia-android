@@ -10,13 +10,16 @@
 
 package io.element.android.libraries.matrix.impl
 
+import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.core.data.bytes
 import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
 import io.element.android.libraries.matrix.api.paths.SessionPaths
 import io.element.android.libraries.matrix.impl.fixtures.factories.aRustUserProfile
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiClient
+import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiRoom
 import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiSyncService
+import io.element.android.libraries.matrix.impl.fixtures.fakes.FakeFfiTaskHandle
 import io.element.android.libraries.matrix.impl.room.FakeTimelineEventFilterFactory
 import io.element.android.libraries.matrix.impl.search.RustSearchBackfillService
 import io.element.android.libraries.matrix.impl.search.workmanager.SearchBackfillRequestBuilder
@@ -51,6 +54,7 @@ import org.matrix.rustcomponents.sdk.IgnoredUsersListener
 import org.matrix.rustcomponents.sdk.MediaSource
 import org.matrix.rustcomponents.sdk.RoomHistoryVisibility
 import org.matrix.rustcomponents.sdk.StoreSizes
+import org.matrix.rustcomponents.sdk.TypingNotificationsListener
 import java.io.File
 
 private const val AN_ACCOUNT_DATA_EVENT_TYPE = "org.example.custom"
@@ -363,6 +367,39 @@ class RustMatrixClientTest {
         assertThat(client.ignoredUsersFlow.value).isEmpty()
         ignoredUsersListener!!.call(listOf(A_USER_ID.value))
         assertThat(client.ignoredUsersFlow.value).containsExactly(A_USER_ID)
+        client.destroy()
+    }
+
+    @Test
+    fun `observeRoomTypingMembers filters own user and cancels handle while getRoomMemberDisplayName reads name`() = runTest {
+        var typingListener: TypingNotificationsListener? = null
+        var handleCancelled = false
+        val fakeRoom = FakeFfiRoom(
+            roomId = A_ROOM_ID,
+            subscribeToTypingNotificationsLambda = { listener ->
+                typingListener = listener
+                FakeFfiTaskHandle(cancelResult = { handleCancelled = true })
+            },
+            memberDisplayNameLambda = { userId ->
+                if (userId == A_USER_ID_2.value) "Chris" else null
+            },
+        )
+        val client = createRustMatrixClient(
+            client = FakeFfiClient(
+                getRoomResult = { roomId -> if (roomId == A_ROOM_ID.value) fakeRoom else null },
+            )
+        )
+        runInitialIgnoredUsersFetch()
+
+        client.observeRoomTypingMembers(A_ROOM_ID).test {
+            assertThat(awaitItem()).isEmpty()
+            typingListener!!.call(listOf(A_USER_ID.value, A_USER_ID_2.value))
+            assertThat(awaitItem()).containsExactly(A_USER_ID_2)
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertThat(handleCancelled).isTrue()
+        assertThat(client.getRoomMemberDisplayName(A_ROOM_ID, A_USER_ID_2).getOrNull()).isEqualTo("Chris")
+        assertThat(fakeRoom.closeCount).isEqualTo(2)
         client.destroy()
     }
 

@@ -26,7 +26,9 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.ui.components.aMatrixUser
 import io.element.android.libraries.matrix.ui.components.aSelectRoomInfo
 import io.element.android.libraries.matrix.ui.components.switchaccount.anOtherAccount
+import io.element.android.libraries.omnia.OmniaNetwork
 import io.element.android.libraries.roomselect.api.RoomSelectMode
+import io.element.android.libraries.roomselect.impl.omnia.OmniaRoomSelectMeta
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.EnsureNeverCalled
 import io.element.android.tests.testutils.EnsureNeverCalledWithParam
@@ -61,6 +63,31 @@ class RoomSelectViewTest : RobolectricTest() {
         )
         onNodeWithText("Alice").assertIsDisplayed()
         onNodeWithText("@alice:example.org").assertIsDisplayed()
+    }
+
+    @Config(qualifiers = "h1024dp")
+    @Test
+    fun `omnia bridged room renders clean network subtitle instead of raw ghost matrix id`() = runAndroidComposeUiTest {
+        val roomId = RoomId("!wa:example.com")
+        setRoomSelectView(
+            aRoomSelectState(
+                resultState = SearchBarResultState.Results(
+                    persistentListOf(
+                        aSelectRoomInfo(
+                            roomId = roomId,
+                            name = "Alice",
+                            isDm = true,
+                            heroes = persistentListOf(aMatrixUser(id = "@whatsapp_61400123456:example.com", displayName = "Alice")),
+                        ),
+                    )
+                ),
+            ).copy(
+                omniaMeta = mapOf(roomId to OmniaRoomSelectMeta(OmniaNetwork.WhatsApp, "WhatsApp · +61400123456")),
+            ),
+        )
+        onNodeWithText("Alice").assertIsDisplayed()
+        onNodeWithText("WhatsApp · +61400123456").assertIsDisplayed()
+        onNodeWithText("@whatsapp_61400123456:example.com").assertDoesNotExist()
     }
 
     @Config(qualifiers = "h1024dp")

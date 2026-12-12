@@ -10,6 +10,7 @@ package io.element.android.features.messages.impl.topbars
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -26,10 +28,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
@@ -49,12 +54,15 @@ import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.preview.ROOM_NAME
 import io.element.android.libraries.designsystem.theme.components.HorizontalDivider
 import io.element.android.libraries.designsystem.theme.components.Icon
+import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.user.DisplayedStatus
 import io.element.android.libraries.matrix.ui.components.DisplayNameWithStatus
 import io.element.android.libraries.matrix.ui.components.aMatrixUserList
 import io.element.android.libraries.matrix.ui.model.getAvatarData
+import io.element.android.libraries.omnia.NetworkBadge
+import io.element.android.libraries.omnia.OmniaNetwork
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -72,6 +80,11 @@ internal fun MessagesViewTopBar(
     onRoomDetailsClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // Omnia: a merged chat's networks, shown after its name.
+    omniaNetworks: ImmutableList<OmniaNetwork> = persistentListOf(),
+    // Omnia: a Telegram discussion group's channel, shown under its name; tapping it opens the channel.
+    omniaLinkedChannel: String? = null,
+    onOmniaLinkedChannelClick: () -> Unit = {},
     menuActions: @Composable RowScope.() -> Unit,
 ) {
     TopAppBar(
@@ -97,7 +110,10 @@ internal fun MessagesViewTopBar(
                     isTombstoned = isTombstoned,
                     heroes = heroes,
                     dmUserStatus = dmUserStatus,
-                    modifier = titleModifier
+                    modifier = titleModifier,
+                    omniaNetworks = omniaNetworks,
+                    omniaLinkedChannel = omniaLinkedChannel,
+                    onOmniaLinkedChannelClick = onOmniaLinkedChannelClick,
                 )
 
                 val iconModifier = Modifier.size(16.dp)
@@ -153,27 +169,72 @@ private fun RoomAvatarAndNameRow(
     heroes: ImmutableList<AvatarData>,
     isTombstoned: Boolean,
     dmUserStatus: DisplayedStatus?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    omniaNetworks: ImmutableList<OmniaNetwork> = persistentListOf(),
+    omniaLinkedChannel: String? = null,
+    onOmniaLinkedChannelClick: () -> Unit = {},
 ) {
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Avatar(
-            avatarData = roomAvatar,
-            avatarType = AvatarType.Room(
-                heroes = heroes,
-                isTombstoned = isTombstoned,
-            ),
-        )
-        DisplayNameWithStatus(
-            name = roomName ?: stringResource(CommonStrings.common_no_room_name),
-            status = dmUserStatus,
-            modifier = Modifier.padding(start = 8.dp),
-            style = ElementTheme.typography.fontBodyLgMedium,
-            nameColor = ElementTheme.colors.textPrimary,
-            nameFontStyle = FontStyle.Italic.takeIf { roomName == null },
-        )
+        // Omnia: Beeper's header: the chat's network on its avatar (a merged chat's under its name), the name in bold
+        // and the networks' names under it.
+        Box {
+            Avatar(
+                avatarData = roomAvatar,
+                avatarType = AvatarType.Room(
+                    heroes = heroes,
+                    isTombstoned = isTombstoned,
+                ),
+            )
+            omniaNetworks.singleOrNull()?.let { network ->
+                NetworkBadge(
+                    network = network,
+                    size = 14.dp,
+                    outlineColor = ElementTheme.colors.bgCanvasDefault,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 3.dp, y = 3.dp),
+                )
+            }
+        }
+        Column(modifier = Modifier.padding(start = 10.dp)) {
+            DisplayNameWithStatus(
+                name = roomName ?: stringResource(CommonStrings.common_no_room_name),
+                status = dmUserStatus,
+                style = ElementTheme.typography.fontBodyLgMedium.copy(fontWeight = FontWeight.SemiBold),
+                nameColor = ElementTheme.colors.textPrimary,
+                nameFontStyle = FontStyle.Italic.takeIf { roomName == null },
+            )
+            if (omniaNetworks.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (omniaNetworks.size > 1) {
+                        omniaNetworks.forEach { network ->
+                            NetworkBadge(network = network, size = 12.dp, outlineColor = Color.Transparent)
+                        }
+                    }
+                    Text(
+                        text = omniaNetworks.joinToString(" · ") { it.displayName } + if (omniaLinkedChannel != null) " ·" else "",
+                        style = ElementTheme.typography.fontBodySmRegular,
+                        color = ElementTheme.colors.textSecondary,
+                        maxLines = 1,
+                    )
+                    if (omniaLinkedChannel != null) {
+                        Text(
+                            text = "$omniaLinkedChannel ›",
+                            style = ElementTheme.typography.fontBodySmMedium,
+                            color = ElementTheme.colors.textActionAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable(onClick = onOmniaLinkedChannelClick),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -194,7 +255,10 @@ internal fun MessagesViewTopBarPreview() = ElementPreview {
         sharedHistoryIcon: SharedHistoryIcon = SharedHistoryIcon.NONE,
         dmUserStatus: DisplayedStatus? = null,
         displayThreads: Boolean = false,
+        omniaNetworks: ImmutableList<OmniaNetwork> = persistentListOf(),
+        omniaLinkedChannel: String? = null,
     ) = MessagesViewTopBar(
+        omniaLinkedChannel = omniaLinkedChannel,
         roomName = roomName,
         roomAvatar = roomAvatar,
         isTombstoned = isTombstoned,
@@ -202,6 +266,7 @@ internal fun MessagesViewTopBarPreview() = ElementPreview {
         dmUserIdentityState = dmUserIdentityState,
         sharedHistoryIcon = sharedHistoryIcon,
         dmUserStatus = dmUserStatus,
+        omniaNetworks = omniaNetworks,
         onRoomDetailsClick = {},
         onBackClick = {},
         menuActions = {
@@ -215,6 +280,11 @@ internal fun MessagesViewTopBarPreview() = ElementPreview {
     )
     Column {
         AMessagesViewTopBar()
+        HorizontalDivider()
+        AMessagesViewTopBar(roomName = "Alice", omniaNetworks = persistentListOf(OmniaNetwork.WhatsApp))
+        HorizontalDivider()
+        AMessagesViewTopBar(roomName = "Bob (merged)", omniaNetworks = persistentListOf(OmniaNetwork.Telegram, OmniaNetwork.Signal))
+        AMessagesViewTopBar(roomName = "News chat", omniaNetworks = persistentListOf(OmniaNetwork.Telegram), omniaLinkedChannel = "News")
         HorizontalDivider()
         AMessagesViewTopBar(
             heroes = aMatrixUserList().map { it.getAvatarData(AvatarSize.TimelineRoom) }.toImmutableList(),

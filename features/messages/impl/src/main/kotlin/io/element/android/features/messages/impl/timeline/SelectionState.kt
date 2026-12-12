@@ -11,12 +11,14 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import io.element.android.compound.R
+import io.element.android.features.messages.impl.omnia.omniaCanBeSelected
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.event.canBeForwarded
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.toImmutableSet
+import io.element.android.libraries.omnia.R as OmniaR
 
 /** Maximum number of messages that can be selected at once. */
 const val MAX_SELECTION_COUNT = 10
@@ -41,6 +43,9 @@ sealed interface SelectionState {
  */
 enum class SelectionAction(@field:StringRes val titleRes: Int, @field:DrawableRes val iconRes: Int) {
     Forward(CommonStrings.action_forward, R.drawable.ic_compound_forward),
+
+    // Omnia: a general selection, started from a message's menu; its top bar offers copy, forward and delete.
+    Select(OmniaR.string.omnia_select, R.drawable.ic_compound_check),
 }
 
 /**
@@ -49,6 +54,7 @@ enum class SelectionAction(@field:StringRes val titleRes: Int, @field:DrawableRe
  */
 fun SelectionAction.canApplyTo(event: TimelineItem.Event): Boolean = when (this) {
     SelectionAction.Forward -> event.isRemote && event.content.canBeForwarded()
+    SelectionAction.Select -> event.omniaCanBeSelected()
 }
 
 /**

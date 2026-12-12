@@ -1,0 +1,18 @@
+# In an open chat: turns on "Show deleted and hidden messages" from the chat's ⋮ menu (off by default; one setting for
+# every chat). Does nothing if it's already on.
+appId: ${APP_ID}
+---
+- tapOn: "More options"
+- extendedWaitUntil:
+    visible: "(Show|Hide) deleted and hidden messages"
+    timeout: 10000
+- runFlow:
+    when:
+      visible: "Show deleted and hidden messages"
+    commands:
+      - tapOn: "Show deleted and hidden messages"
+- runFlow:
+    when:
+      visible: "Hide deleted and hidden messages"
+    commands:
+      - pressKey: Back

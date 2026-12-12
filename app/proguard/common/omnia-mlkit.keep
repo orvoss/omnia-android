@@ -1,0 +1,7 @@
+# Omnia: Google ML Kit (on-phone translation) finds its components by class name, from manifest metadata, which R8
+# doesn't see; without these, LanguageIdentification.getClient() finds a null factory.
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.internal.mlkit_**

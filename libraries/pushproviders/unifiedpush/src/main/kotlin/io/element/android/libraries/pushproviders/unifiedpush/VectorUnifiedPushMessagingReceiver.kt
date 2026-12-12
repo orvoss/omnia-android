@@ -64,7 +64,12 @@ class VectorUnifiedPushMessagingReceiver : MessagingReceiver() {
         Timber.tag(loggerTag.value).d("New message, decrypted: ${message.decrypted}")
         coroutineScope.launch {
             val pushData = pushParser.parse(message.content, instance)
-            if (pushData == null) {
+            // Omnia: a chat read somewhere clears its notifications here too.
+            val omniaUnreadCount = if (pushData == null) pushParser.parseOmniaUnreadCount(message.content, instance) else null
+            if (omniaUnreadCount != null) {
+                pushHandler.handleOmniaUnreadCount(omniaUnreadCount, "${UnifiedPushConfig.NAME} - $instance")
+                fetchPushForegroundServiceManager.stop()
+            } else if (pushData == null) {
                 Timber.tag(loggerTag.value).w("Invalid data received from UnifiedPush")
                 pushHandler.handleInvalid(
                     providerInfo = "${UnifiedPushConfig.NAME} - $instance",

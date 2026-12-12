@@ -38,6 +38,7 @@ import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.ui.strings.CommonStrings
+import io.element.android.libraries.omnia.R as OmniaR
 
 @Composable
 fun TimelineEventTimestampView(
@@ -101,7 +102,22 @@ fun TimelineEventTimestampView(
             .then(modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (isMessageEdited) {
+        // Omnia: deleted by its sender, shown from the phone's copy (OmniaKeptMessages).
+        if (event.omniaDeleted) {
+            Icon(
+                imageVector = CompoundIcons.Delete(),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Text(
+                stringResource(OmniaR.string.omnia_message_deleted),
+                style = ElementTheme.typography.fontBodyXsRegular,
+                color = tint,
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+        } else if (isMessageEdited) {
             Text(
                 stringResource(CommonStrings.common_edited_suffix),
                 style = ElementTheme.typography.fontBodyXsRegular,

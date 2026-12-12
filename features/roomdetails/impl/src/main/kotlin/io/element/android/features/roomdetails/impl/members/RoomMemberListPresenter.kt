@@ -37,6 +37,7 @@ import io.element.android.libraries.matrix.api.room.roomMembers
 import io.element.android.libraries.matrix.api.room.toMatrixUser
 import io.element.android.libraries.matrix.ui.room.PowerLevelRoomMemberComparator
 import io.element.android.libraries.matrix.ui.room.roomMemberIdentityStateChange
+import io.element.android.libraries.omnia.OmniaChatInfo
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
@@ -96,7 +97,8 @@ class RoomMemberListPresenter(
                 return@LaunchedEffect
             }
             withContext(coroutineDispatchers.io) {
-                val members = membersState.roomMembers().orEmpty().groupBy { it.membership }
+                // Omnia: the bridge bots aren't people in the chat.
+                val members = OmniaChatInfo.withoutBridgeBots(membersState.roomMembers().orEmpty()).groupBy { it.membership }
                 if (members.getOrDefault(RoomMembershipState.JOIN, emptyList()).size < roomInfo.joinedMembersCount / 2) {
                     // Don't display initial room member list if we have less than half of the joined members:
                     // This result will come from the timeline loading membership events, and it'll be wrong.

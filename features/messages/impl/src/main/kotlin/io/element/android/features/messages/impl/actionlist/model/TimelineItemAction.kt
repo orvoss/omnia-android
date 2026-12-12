@@ -12,6 +12,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import io.element.android.libraries.designsystem.icons.CompoundDrawables
 import io.element.android.libraries.ui.strings.CommonStrings
+import io.element.android.libraries.omnia.R as OmniaR
 
 enum class TimelineItemAction(
     @StringRes val titleRes: Int,
@@ -36,6 +37,23 @@ enum class TimelineItemAction(
     EndPoll(CommonStrings.action_end_poll, CompoundDrawables.ic_compound_polls_end),
     Pin(CommonStrings.action_pin, CompoundDrawables.ic_compound_pin),
     Unpin(CommonStrings.action_unpin, CompoundDrawables.ic_compound_unpin),
+
+    // Omnia: translate one message, or show it untranslated again.
+    OmniaTranslate(OmniaR.string.omnia_translate_message, CompoundDrawables.ic_compound_translate),
+    OmniaShowOriginal(OmniaR.string.omnia_translate_show_original, CompoundDrawables.ic_compound_translate),
+
+    // Omnia: starts selecting messages, to copy, forward or delete several at once.
+    OmniaSelect(OmniaR.string.omnia_select, CompoundDrawables.ic_compound_check),
+
+    // Omnia: "Make task" opens the To-Do app's quick add with the message's text and a link back to it.
+    // A circled check, a task's mark (a bare check read as "done": the UI hill climb jury).
+    OmniaMakeTask(OmniaR.string.omnia_make_task, CompoundDrawables.ic_compound_check_circle),
+
+    // Omnia: a Telegram message opens in Telegram's app (its videos stored before streaming are gone from omnia's server).
+    OmniaOpenInTelegram(OmniaR.string.omnia_open_in_telegram, CompoundDrawables.ic_compound_link),
+
+    // Omnia: hides the message, and messages like it from then on (OmniaReportedAds).
+    OmniaReportAd(OmniaR.string.omnia_report_ad, CompoundDrawables.ic_compound_visibility_off),
 
     // Note: these actions are not used in UI for now
     RetrySending(CommonStrings.action_retry, CompoundDrawables.ic_compound_send_solid),

@@ -18,6 +18,7 @@ import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.notification.NotificationContent
 import io.element.android.libraries.matrix.api.notification.NotificationData
 import io.element.android.libraries.matrix.impl.room.join.map
+import io.element.android.libraries.omnia.OmniaDisplayNames
 import io.element.android.services.toolbox.api.systemclock.SystemClock
 import org.matrix.rustcomponents.sdk.NotificationEvent
 import org.matrix.rustcomponents.sdk.NotificationItem
@@ -43,10 +44,10 @@ class NotificationMapper(
                     threadId = item.threadId?.let(::ThreadId),
                     roomId = roomId,
                     senderAvatarUrl = item.senderInfo.avatarUrl,
-                    senderDisplayName = item.senderInfo.displayName,
+                    senderDisplayName = OmniaDisplayNames.clean(item.senderInfo.displayName),
                     senderIsNameAmbiguous = item.senderInfo.isNameAmbiguous,
                     roomAvatarUrl = item.roomInfo.avatarUrl ?: item.senderInfo.avatarUrl.takeIf { item.roomInfo.isDm },
-                    roomDisplayName = item.roomInfo.displayName,
+                    roomDisplayName = OmniaDisplayNames.clean(item.roomInfo.displayName), // Omnia: no "(WA)".
                     isDirect = item.roomInfo.isDirect,
                     isDm = item.roomInfo.isDm,
                     isSpace = item.roomInfo.isSpace,

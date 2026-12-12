@@ -26,6 +26,7 @@ import io.element.android.tests.testutils.ensureCalledOnce
 import io.element.android.tests.testutils.ensureCalledOnceWithParam
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Test
+import io.element.android.libraries.omnia.R as OmniaR
 
 class PreferencesAccountViewTest : RobolectricTest() {
     @Test
@@ -35,14 +36,14 @@ class PreferencesAccountViewTest : RobolectricTest() {
                 aPreferencesAccountState(accountManagementUrl = "aUrl"),
                 onManageAccountClick = callback,
             )
-            clickOn(CommonStrings.action_manage_account_and_devices)
+            clickOn(OmniaR.string.omnia_settings_manage_account_title)
         }
     }
 
     @Test
     fun `when accountManagementUrl is null, item is not shown`() = runAndroidComposeUiTest {
         setView(aPreferencesAccountState(accountManagementUrl = null))
-        onNodeWithText(activity!!.getString(CommonStrings.action_manage_account_and_devices)).assertDoesNotExist()
+        onNodeWithText(activity!!.getString(OmniaR.string.omnia_settings_manage_account_title)).assertDoesNotExist()
     }
 
     @Test
@@ -52,14 +53,14 @@ class PreferencesAccountViewTest : RobolectricTest() {
                 aPreferencesAccountState(showLinkNewDevice = true),
                 onLinkNewDeviceClick = callback,
             )
-            clickOn(CommonStrings.common_link_new_device)
+            clickOn(OmniaR.string.omnia_settings_link_device_title)
         }
     }
 
     @Test
     fun `when showLinkNewDevice is false, item is not shown`() = runAndroidComposeUiTest {
         setView(aPreferencesAccountState(showLinkNewDevice = false))
-        onNodeWithText(activity!!.getString(CommonStrings.common_link_new_device)).assertDoesNotExist()
+        onNodeWithText(activity!!.getString(OmniaR.string.omnia_settings_link_device_title)).assertDoesNotExist()
     }
 
     @Test
@@ -98,7 +99,7 @@ class PreferencesAccountViewTest : RobolectricTest() {
                 aPreferencesAccountState(),
                 onModerationAndSafetyClick = callback,
             )
-            val text = activity!!.getString(CommonStrings.common_moderation_and_safety)
+            val text = activity!!.getString(OmniaR.string.omnia_settings_moderation_title)
             onNode(hasText(text) and hasClickAction()).performClick()
         }
     }
@@ -110,7 +111,7 @@ class PreferencesAccountViewTest : RobolectricTest() {
                 aPreferencesAccountState(canReportBug = true),
                 onOpenRageShake = callback,
             )
-            val text = activity!!.getString(CommonStrings.common_report_a_problem)
+            val text = activity!!.getString(OmniaR.string.omnia_settings_report_title)
             onNode(hasText(text) and hasClickAction()).performClick()
         }
     }
@@ -118,7 +119,7 @@ class PreferencesAccountViewTest : RobolectricTest() {
     @Test
     fun `when canReportBug is false, item is not shown`() = runAndroidComposeUiTest {
         setView(aPreferencesAccountState(canReportBug = false))
-        onNodeWithText(activity!!.getString(CommonStrings.common_report_a_problem)).assertDoesNotExist()
+        onNodeWithText(activity!!.getString(OmniaR.string.omnia_settings_report_title)).assertDoesNotExist()
     }
 
     @Test
@@ -128,27 +129,22 @@ class PreferencesAccountViewTest : RobolectricTest() {
                 aPreferencesAccountState(),
                 onSignOutClick = callback,
             )
-            val text = activity!!.getString(CommonStrings.action_signout)
+            val text = activity!!.getString(OmniaR.string.omnia_settings_signout_title)
             onNode(hasText(text) and hasClickAction()).performClick()
         }
     }
 
+    // Omnia: "Delete account" is never shown (OMNIA_HIDES_DELETE_ACCOUNT), even when the server allows it.
     @Test
-    fun `click on Deactivate invokes the expected callback`() = runAndroidComposeUiTest {
-        ensureCalledOnce { callback ->
-            setView(
-                aPreferencesAccountState(canDeactivateAccount = true),
-                onDeactivateClick = callback,
-            )
-            val text = activity!!.getString(CommonStrings.action_delete_account)
-            onNode(hasText(text) and hasClickAction()).performClick()
-        }
+    fun `Delete account is not shown even when the account can be deactivated`() = runAndroidComposeUiTest {
+        setView(aPreferencesAccountState(canDeactivateAccount = true))
+        onNodeWithText(activity!!.getString(OmniaR.string.omnia_settings_delete_account_title)).assertDoesNotExist()
     }
 
     @Test
     fun `when canDeactivateAccount is false, item is not shown`() = runAndroidComposeUiTest {
         setView(aPreferencesAccountState(canDeactivateAccount = false))
-        onNodeWithText(activity!!.getString(CommonStrings.action_delete_account)).assertDoesNotExist()
+        onNodeWithText(activity!!.getString(OmniaR.string.omnia_settings_delete_account_title)).assertDoesNotExist()
     }
 }
 

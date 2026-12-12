@@ -30,6 +30,7 @@ import io.element.android.libraries.matrix.test.A_USER_ID
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.mediaviewer.test.FakeMediaGalleryEntryPoint
 import io.element.android.libraries.mediaviewer.test.FakeMediaViewerEntryPoint
+import io.element.android.libraries.omnia.DefaultOmniaChatSearchLauncher
 import io.element.android.services.analytics.test.FakeAnalyticsService
 import io.element.android.tests.testutils.lambda.lambdaError
 import io.element.android.tests.testutils.node.TestParentNode
@@ -65,6 +66,7 @@ class DefaultRoomDetailsEntryPointTest {
                 rolesAndPermissionsEntryPoint = FakeRolesAndPermissionsEntryPoint(),
                 securityAndPrivacyEntryPoint = FakeSecurityAndPrivacyEntryPoint(),
                 roomDetailsEditEntryPoint = FakeRoomDetailsEditEntryPoint(),
+                omniaChatSearchLauncher = DefaultOmniaChatSearchLauncher(),
             )
         }
         val callback = object : RoomDetailsEntryPoint.Callback {

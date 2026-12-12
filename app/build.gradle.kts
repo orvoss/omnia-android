@@ -39,14 +39,33 @@ plugins {
     // alias(libs.plugins.gms.google.services)
 }
 
+// Omnia: see the debug build type.
+val omniaOptimizedDebug = providers.gradleProperty("omnia.optimizedDebug").orNull == "true"
+// Omnia: the emulator test build (tools/omnia/e2e): "<server name> <base URL>" of the throwaway local Synapse it signs in
+// to instead of omnia's server, and an adb-only test push receiver. Never set for a build that's shipped.
+val omniaE2eHomeserver = providers.gradleProperty("omnia.e2eHomeserver").orNull
+// Omnia: the N of a signed release's v*-omnia.N tag (omnia-release.yml), part of the version code.
+val omniaReleaseNumber = providers.gradleProperty("omnia.releaseNumber").orNull?.toInt()?.also { require(it in 0..99) } ?: 0
+// Omnia: only these ABIs ("arm64-v8a", comma-separated), with no universal APK. CI publishes only the arm64 APK, and
+// packaging all five takes several minutes.
+val omniaAbis = providers.gradleProperty("omnia.abis").orNull?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
+
 android {
     namespace = "io.element.android.x"
+
+    // Omnia: release builds skip lint, to keep CI's release build within the small runner.
+    lint {
+        checkReleaseBuilds = false
+    }
 
     defaultConfig {
         applicationId = BuildTimeConfig.APPLICATION_ID
         targetSdk = Versions.TARGET_SDK
-        versionCode = Versions.VERSION_CODE
-        versionName = Versions.VERSION_NAME
+        // Omnia: Element's version (YYMMRR) followed by two digits for omnia's release of it (the N of a v*-omnia.N tag,
+        // -Pomnia.releaseNumber, 0 for other builds), so two omnia releases of one Element version can update each
+        // other. With the ABI digit added below, 26.10.1 omnia.3 on arm64 is 261001032, above Element's 202610012 scheme.
+        versionCode = (Versions.VERSION_CODE - 20_000_000) * 100 + omniaReleaseNumber
+        versionName = if (omniaReleaseNumber > 0) "${Versions.VERSION_NAME}-omnia.$omniaReleaseNumber" else Versions.VERSION_NAME
 
         // Used by the activity-alias ".ElementLinksActivity" in AndroidManifest.xml
         manifestPlaceholders["elementLinksEnabled"] = BuildTimeConfig.ELEMENT_LINKS_ENABLED.toString()
@@ -59,7 +78,11 @@ android {
 
         // Keep abiFilter for the universalApk
         ndk {
-            abiFilters += listOf("armeabi-v7a", "x86", "arm64-v8a", "x86_64")
+            // Omnia: not for the emulator test build, whose only (x86_64) split can't be built with them (see splits).
+            // Nor with omnia.abis, as AGP refuses an ABI that's both here and in the splits without a universal APK.
+            if (omniaE2eHomeserver == null && omniaAbis == null) {
+                abiFilters += listOf("armeabi-v7a", "x86", "arm64-v8a", "x86_64")
+            }
         }
 
         // Ref: https://developer.android.com/studio/build/configure-apk-splits.html#configure-abi-split
@@ -76,7 +99,13 @@ android {
                 // Resets the list of ABIs that Gradle should create APKs for to none.
                 reset()
 
-                if (!buildingAppBundle) {
+                if (omniaE2eHomeserver != null) {
+                    // Omnia: the emulator test build only needs the emulator's APK; packaging all five unminified debug
+                    // APKs at once uses too much heap.
+                    include("x86_64")
+                } else if (omniaAbis != null && !buildingAppBundle) {
+                    include(*omniaAbis.toTypedArray())
+                } else if (!buildingAppBundle) {
                     // Specifies a list of ABIs that Gradle should create APKs for.
                     include("armeabi-v7a", "x86", "arm64-v8a", "x86_64")
                     // Generate a universal APK that includes all ABIs, so user who installs from CI tool can use this one by default.
@@ -97,6 +126,14 @@ android {
             storeFile = file("./signature/debug.keystore")
             storePassword = "android"
         }
+        // Omnia: the release key, given to CI as secrets (omnia-release.yml). Kept off the repo.
+        register("omniaRelease") {
+            System.getenv("OMNIA_RELEASE_STOREFILE")?.let { storeFile = file(it) }
+            storeType = "pkcs12"
+            storePassword = System.getenv("OMNIA_RELEASE_STORE_PASSWORD")
+            keyAlias = System.getenv("OMNIA_RELEASE_KEY_ALIAS")
+            keyPassword = System.getenv("OMNIA_RELEASE_KEY_PASSWORD")
+        }
         register("nightly") {
             keyAlias = environmentOrGradleValue("ELEMENT_ANDROID_NIGHTLY_KEYID", "signing.element.nightly.keyId")
             keyPassword = environmentOrGradleValue("ELEMENT_ANDROID_NIGHTLY_KEYPASSWORD", "signing.element.nightly.keyPassword")
@@ -116,7 +153,14 @@ android {
     buildTypes {
         val oAuthRedirectSchemeBase = BuildTimeConfig.METADATA_HOST_REVERSED ?: "io.element.android"
         getByName("debug") {
-            resValue("string", "app_name", "$baseAppName dbg")
+            // Omnia: CI's debug builds are named after their release ("omnia .64", the Actions run number).
+            val omniaRunNumber = System.getenv("GITHUB_RUN_NUMBER")
+            val omniaDebugName = when {
+                omniaE2eHomeserver != null -> "omnia e2e"
+                omniaRunNumber != null -> "omnia .$omniaRunNumber"
+                else -> "$baseAppName dbg"
+            }
+            resValue("string", "app_name", omniaDebugName)
             resValue(
                 "string",
                 "login_redirect_scheme",
@@ -124,6 +168,21 @@ android {
             )
             applicationIdSuffix = ".debug"
             signingConfig = signingConfigs.getByName("debug")
+            if (omniaE2eHomeserver != null) {
+                resValue("string", "omnia_e2e_homeserver", omniaE2eHomeserver)
+                resValue("bool", "omnia_e2e", "true")
+            }
+            // Omnia: CI ships the debug build to the phone, so it builds it optimised (-Pomnia.optimizedDebug=true): an
+            // unoptimised, debuggable Compose app is laggy. Package and signing key stay the same, so it updates in place.
+            if (omniaOptimizedDebug) {
+                isDebuggable = false
+                optimization {
+                    enable = true
+                    keepRules {
+                        includeDefault = true
+                    }
+                }
+            }
         }
 
         getByName("release") {
@@ -133,7 +192,8 @@ android {
                 "login_redirect_scheme",
                 oAuthRedirectSchemeBase,
             )
-            signingConfig = signingConfigs.getByName("debug")
+            // Omnia: signed with Omnia's release key when CI provides it.
+            signingConfig = signingConfigs.getByName(if (System.getenv("OMNIA_RELEASE_STOREFILE") != null) "omniaRelease" else "debug")
 
             optimization {
                 enable = true
@@ -238,7 +298,7 @@ androidComponents {
 
         // Register the R8 keep rules source folders for optimized build types (release, nightly).
         // Replaces the deprecated `optimization.keepRules.files` DSL (AGP 9+).
-        if (variant.buildType != "debug") {
+        if (variant.buildType != "debug" || omniaOptimizedDebug) {
             variant.sources.keepRules?.let { keepRules ->
                 // Common rules, always applied.
                 keepRules.addStaticSourceDirectory("proguard/common")
@@ -289,12 +349,14 @@ dependencies {
     allServicesImpl(project)
     if (isEnterpriseBuild) {
         allEnterpriseImpl(project)
-        implementation(projects.appicon.enterprise)
     } else {
         implementation(projects.features.enterprise.implFoss)
-        implementation(projects.appicon.element)
     }
+    // Omnia: own launcher icon (replaces appicon:element and appicon:enterprise).
+    implementation(projects.appicon.omnia)
     allFeaturesImpl(project)
+    // Omnia: so the app's DI graph sees Omnia's injectable classes (e.g. OmniaMergedChats).
+    implementation(projects.libraries.omnia)
     implementation(projects.features.migration.api)
     implementation(projects.appnav)
     implementation(projects.appconfig)
@@ -346,6 +408,8 @@ licensee {
     allowUrl("https://asm.ow2.io/license.html")
     allowUrl("https://www.gnu.org/licenses/agpl-3.0.txt")
     allowUrl("https://github.com/mhssn95/compose-color-picker/blob/main/LICENSE")
+    // Omnia: Google ML Kit, for on-phone translation.
+    allowUrl("https://developers.google.com/ml-kit/terms")
     ignoreDependencies("com.github.matrix-org", "matrix-analytics-events")
     // Ignore dependency that are not third-party licenses to us.
     ignoreDependencies(groupId = "io.element.android")

@@ -16,6 +16,9 @@ data class BubbleState(
     val isMine: Boolean,
     val timelineRoomInfo: TimelineRoomInfo,
 ) {
-    /** True to cut out the top start corner of the bubble, to give margin for the sender avatar. */
-    val cutTopStart: Boolean = groupPosition.isNew() && !isMine && !timelineRoomInfo.isDm
+    /**
+     * True to cut out the top start corner of the bubble, to give margin for the sender avatar.
+     * Omnia: never, the sender's avatar sits beside the group's last message instead (Beeper's layout).
+     */
+    val cutTopStart: Boolean = false
 }

@@ -9,6 +9,7 @@
 package io.element.android.libraries.pushproviders.firebase
 
 import dev.zacsweers.metro.Inject
+import io.element.android.libraries.pushproviders.api.OmniaUnreadCountPush
 import io.element.android.libraries.pushproviders.api.PushData
 
 @Inject
@@ -22,4 +23,8 @@ class FirebasePushParser {
         )
         return pushDataFirebase.toPushData()
     }
+
+    // Omnia: the push Synapse sends when the unread count changes, which has no event.
+    fun parseOmniaUnreadCount(message: Map<String, String?>): OmniaUnreadCountPush? =
+        OmniaUnreadCountPush.from(message["event_id"], message["unread"]?.toIntOrNull(), message["cs"])
 }

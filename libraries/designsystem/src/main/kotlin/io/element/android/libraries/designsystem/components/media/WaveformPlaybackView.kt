@@ -27,8 +27,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.RequestDisallowInterceptTouchEvent
-import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -107,32 +105,24 @@ fun WaveformPlaybackView(
         derivedStateOf { with(density) { normalizedWaveformData.size * (lineWidth + linePadding).toPx() } }
     }
 
-    val requestDisallowInterceptTouchEvent = remember { RequestDisallowInterceptTouchEvent() }
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer(alpha = DEFAULT_GRAPHICS_LAYER_ALPHA)
             .let {
                 if (!seekEnabled) return@let it
-                it.pointerInteropFilter(requestDisallowInterceptTouchEvent = requestDisallowInterceptTouchEvent) { e ->
-                    handleWaveformPointerEvent(
-                        action = e.action,
-                        x = e.x,
-                        waveformWidthPx = waveformWidthPx,
-                        lineWidthPx = with(density) { lineWidth.toPx() },
-                        linePaddingPx = with(density) { linePadding.toPx() },
-                        currentSeekProgress = seekProgress.value,
-                        onDisallowParentIntercept = { requestDisallowInterceptTouchEvent.invoke(it) },
-                        onUpdateSeekProgress = {
-                            seekProgress.value = it
-                            onSeekProgressChange(it)
-                        },
-                        onCommitSeek = { seek ->
-                            smoothProgress.seekTo(seek)
-                            onSeek(seek)
-                        },
-                    )
-                }
+                // Omnia: drag or tap to seek, leaving long presses to the message (omniaWaveformSeek).
+                it.omniaWaveformSeek(
+                    waveformWidthPx = { waveformWidthPx },
+                    onUpdateSeekProgress = {
+                        seekProgress.value = it
+                        onSeekProgressChange(it)
+                    },
+                    onCommitSeek = { seek ->
+                        smoothProgress.seekTo(seek)
+                        onSeek(seek)
+                    },
+                )
             }
             .then(modifier)
             .onSizeChanged {

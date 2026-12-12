@@ -14,6 +14,9 @@ import io.element.android.libraries.matrix.ui.media.contentvalidation.ContentVal
 
 sealed interface TimelineProtectionEvent {
     data class ShowContent(val eventId: EventId?) : TimelineProtectionEvent
+
+    // Omnia: NSFW mode on or off.
+    data object OmniaToggleNsfwMode : TimelineProtectionEvent
     data class ValidateContent(
         val mediaSources: List<MediaSource>,
         val validationState: ContentValidationState,

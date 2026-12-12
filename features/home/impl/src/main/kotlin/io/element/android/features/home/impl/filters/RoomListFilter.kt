@@ -10,6 +10,7 @@ package io.element.android.features.home.impl.filters
 
 import io.element.android.features.home.impl.R
 import io.element.android.libraries.matrix.api.roomlist.RoomListFilter as MatrixRoomListFilter
+import io.element.android.libraries.omnia.R as OmniaR
 
 /**
  * Enum class representing the different filters that can be applied to the room list.
@@ -18,8 +19,10 @@ import io.element.android.libraries.matrix.api.roomlist.RoomListFilter as Matrix
 enum class RoomListFilter(val stringResource: Int) {
     Unread(R.string.screen_roomlist_filter_unreads),
     People(R.string.screen_roomlist_filter_people),
-    Rooms(R.string.screen_roomlist_filter_rooms),
-    Favourites(R.string.screen_roomlist_filter_favourites),
+
+    // Omnia: "Groups", not "Rooms", and "Pinned", not "Favourites" (the chat menu's "Pin").
+    Rooms(OmniaR.string.omnia_filter_groups),
+    Favourites(OmniaR.string.omnia_pinned),
     Invites(R.string.screen_roomlist_filter_invites);
 
     val incompatibleFilters: Set<RoomListFilter>

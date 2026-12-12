@@ -23,6 +23,7 @@ import io.element.android.libraries.architecture.NodeInputs
 import io.element.android.libraries.architecture.appyx.launchMolecule
 import io.element.android.libraries.architecture.callback
 import io.element.android.libraries.architecture.inputs
+import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.roomselect.api.RoomSelectEntryPoint
 import io.element.android.libraries.roomselect.api.RoomSelectMode
@@ -38,6 +39,8 @@ class RoomSelectNode(
         val sessionId: SessionId,
         val mode: RoomSelectMode,
         val maxNumberOfRooms: Int,
+        // Omnia: pre-selected chat when launched from an Android Direct Share conversation shortcut.
+        val initialSelectedRoomId: RoomId? = null,
     ) : NodeInputs
 
     private val inputs: Inputs = inputs()
@@ -47,6 +50,7 @@ class RoomSelectNode(
         mode = inputs.mode,
         maxNumberOfRooms = inputs.maxNumberOfRooms,
         navigator = this,
+        initialSelectedRoomId = inputs.initialSelectedRoomId,
     )
     private val stateFlow = launchMolecule { presenter.present() }
 

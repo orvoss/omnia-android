@@ -48,6 +48,8 @@ dependencyResolutionManagement {
                 includeGroupByRegex("com\\.android\\.tools.*")
                 includeGroupByRegex("com\\.google\\.firebase.*")
                 includeGroupByRegex("com\\.google\\.android.*")
+                // Omnia: Google ML Kit, for on-phone translation.
+                includeGroupByRegex("com\\.google\\.mlkit.*")
             }
         }
         mavenCentral()
@@ -95,8 +97,8 @@ rootProject.name = "ElementX"
 include(":app")
 include(":appnav")
 include(":appconfig")
-include(":appicon:element")
-include(":appicon:enterprise")
+// Omnia: replaced upstream appicon:element and appicon:enterprise with omnia's own launcher icon.
+include(":appicon:omnia")
 include(":tests:detekt-rules")
 include(":tests:konsist")
 include(":tests:screenshotutils")

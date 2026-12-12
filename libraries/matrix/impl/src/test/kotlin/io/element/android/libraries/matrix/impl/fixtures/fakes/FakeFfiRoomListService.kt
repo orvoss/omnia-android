@@ -9,6 +9,7 @@
 package io.element.android.libraries.matrix.impl.fixtures.fakes
 
 import org.matrix.rustcomponents.sdk.NoHandle
+import org.matrix.rustcomponents.sdk.Room
 import org.matrix.rustcomponents.sdk.RoomList
 import org.matrix.rustcomponents.sdk.RoomListService
 import org.matrix.rustcomponents.sdk.RoomListServiceStateListener
@@ -16,7 +17,12 @@ import org.matrix.rustcomponents.sdk.RoomListServiceSyncIndicator
 import org.matrix.rustcomponents.sdk.RoomListServiceSyncIndicatorListener
 import org.matrix.rustcomponents.sdk.TaskHandle
 
-class FakeFfiRoomListService : RoomListService(NoHandle) {
+class FakeFfiRoomListService(
+    private val roomsById: Map<String, () -> Room> = emptyMap(),
+) : RoomListService(NoHandle) {
+    override fun room(roomId: String): Room = roomsById[roomId]?.invoke() ?: error("Room $roomId not found")
+
+    override suspend fun setRoomSubscriptions(roomIds: List<String>) = Unit
     override suspend fun allRooms(): RoomList {
         return FakeFfiRoomList()
     }

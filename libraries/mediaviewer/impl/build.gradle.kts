@@ -33,6 +33,9 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.midi)
     implementation(libs.androidx.media3.ui)
+    // Omnia: pooled HTTP/2 connection reuse for OmniaStreamingDataSource.
+    implementation(platform(libs.network.okhttp.bom))
+    implementation(libs.network.okhttp)
     implementation(libs.telephoto.zoomableimage)
     implementation(libs.telephoto.flick)
 
@@ -55,6 +58,8 @@ dependencies {
     implementation(projects.libraries.uiStrings)
     implementation(projects.libraries.uiUtils)
     implementation(projects.libraries.voiceplayer.api)
+    // Omnia: video streaming (OmniaMediaStreams).
+    implementation(projects.libraries.omnia)
     implementation(projects.services.toolbox.api)
 
     api(projects.libraries.mediaviewer.api)

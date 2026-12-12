@@ -17,4 +17,7 @@ sealed interface ActionListEvent {
         val event: TimelineItem.Event,
         val userEventPermissions: UserEventPermissions,
     ) : ActionListEvent
+
+    // Omnia: the reactions shown first, edited in the menu.
+    data class OmniaSetFavouriteReactions(val emojis: List<String>) : ActionListEvent
 }

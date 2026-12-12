@@ -22,6 +22,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import dev.zacsweers.metro.Inject
 import io.element.android.features.preferences.impl.R
+import io.element.android.features.preferences.impl.notifications.omnia.OmniaNotificationsPresenter
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.architecture.Presenter
@@ -79,6 +80,8 @@ class NotificationSettingsPresenter(
     private val sessionCoroutineScope: CoroutineScope,
     private val featureFlagService: FeatureFlagService,
     private val dispatchers: CoroutineDispatchers,
+    // Omnia: networks' levels and muted chats.
+    private val omniaPresenter: OmniaNotificationsPresenter,
 ) : Presenter<NotificationSettingsState> {
     // Serializes the pick → copy → persist → recreate pipeline per slot. The copier already locks
     // its `<slot>.tmp` file, but the persist+recreate window outside the copier is unprotected;
@@ -322,6 +325,7 @@ class NotificationSettingsPresenter(
             pendingMessageSoundPickerLaunch = pendingMessageSoundPickerLaunch,
             pendingCallRingtonePickerLaunch = pendingCallRingtonePickerLaunch,
             showAllActivityInRoomList = showAllActivityInRoomList,
+            omnia = omniaPresenter.present(),
             eventSink = ::handleEvent,
         )
     }

@@ -14,13 +14,20 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import com.google.testing.junit.testparameterinjector.TestParameter
 import io.element.android.features.preferences.impl.R
+import io.element.android.features.preferences.impl.notifications.omnia.OmniaNotificationsEvent
+import io.element.android.features.preferences.impl.notifications.omnia.OmniaNotificationsState
 import io.element.android.libraries.architecture.AsyncAction
+import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.test.AN_EXCEPTION
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.omnia.OmniaNotifyLevel
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.EnsureNeverCalled
 import io.element.android.tests.testutils.EnsureNeverCalledWithParam
@@ -30,8 +37,10 @@ import io.element.android.tests.testutils.ensureCalledOnce
 import io.element.android.tests.testutils.ensureCalledOnceWithParam
 import io.element.android.tests.testutils.pressBack
 import io.element.android.tests.testutils.robolectric.RobolectricTestParameter
+import io.element.android.tests.testutils.scrollToAndClickOn
 import org.junit.Test
 import org.robolectric.annotation.Config
+import io.element.android.libraries.omnia.R as OmniaR
 
 class NotificationSettingsViewTest : RobolectricTestParameter() {
     @Test
@@ -60,7 +69,7 @@ class NotificationSettingsViewTest : RobolectricTestParameter() {
                 ),
                 onTroubleshootNotificationsClick = it
             )
-            clickOn(R.string.troubleshoot_notifications_entry_point_title)
+            scrollToAndClickOn(OmniaR.string.omnia_notif_troubleshoot_title)
         }
         eventsRecorder.assertSingle(NotificationSettingsEvent.RefreshSystemNotificationsEnabled)
     }
@@ -76,7 +85,7 @@ class NotificationSettingsViewTest : RobolectricTestParameter() {
                 ),
                 onOpenEditDefault = it
             )
-            clickOn(R.string.screen_notification_settings_group_chats)
+            clickOn(OmniaR.string.omnia_notif_group_chats_title)
         }
         eventsRecorder.assertSingle(NotificationSettingsEvent.RefreshSystemNotificationsEnabled)
     }
@@ -92,7 +101,7 @@ class NotificationSettingsViewTest : RobolectricTestParameter() {
                 ),
                 onOpenEditDefault = it
             )
-            clickOn(R.string.screen_notification_settings_direct_chats)
+            clickOn(OmniaR.string.omnia_notif_direct_chats_title)
         }
         eventsRecorder.assertSingle(NotificationSettingsEvent.RefreshSystemNotificationsEnabled)
     }
@@ -109,7 +118,7 @@ class NotificationSettingsViewTest : RobolectricTestParameter() {
                 eventSink = eventsRecorder
             ),
         )
-        clickOn(R.string.screen_notification_settings_enable_notifications)
+        clickOn(OmniaR.string.omnia_notif_enable_title)
         eventsRecorder.assertList(
             listOf(
                 NotificationSettingsEvent.RefreshSystemNotificationsEnabled,
@@ -118,46 +127,43 @@ class NotificationSettingsViewTest : RobolectricTestParameter() {
         )
     }
 
-    @Config(qualifiers = "h1024dp")
+    @Config(qualifiers = "h1280dp")
     @Test
-    fun `clicking on notify me on at room toggle emits the expected events`(
-        @TestParameter initialState: Boolean,
-    ) = runAndroidComposeUiTest {
-        val eventsRecorder = EventsRecorder<NotificationSettingsEvent>()
-        setNotificationSettingsView(
-            state = aNotificationSettingsState(
-                matrixSettings = aValidMatrixSettings(atRoomNotificationsEnabled = initialState),
-                eventSink = eventsRecorder
-            ),
-        )
-        clickOn(R.string.screen_notification_settings_room_mention_label)
-        eventsRecorder.assertList(
-            listOf(
-                NotificationSettingsEvent.RefreshSystemNotificationsEnabled,
-                NotificationSettingsEvent.SetAtRoomNotificationsEnabled(!initialState)
-            )
-        )
+    fun `omnia - the rows for calls, at room mentions and invitations are not shown`() = runAndroidComposeUiTest {
+        setNotificationSettingsView(state = aNotificationSettingsState())
+        onNodeWithText("Mentions of @room").assertDoesNotExist()
+        onNodeWithText("Invitations").assertDoesNotExist()
+        onNodeWithText("Call ringtone").assertDoesNotExist()
     }
 
-    @Config(qualifiers = "h1024dp")
+    @Config(qualifiers = "h1280dp")
     @Test
-    fun `clicking on notify me on invitation toggle emits the expected events`(
-        @TestParameter initialState: Boolean,
-    ) = runAndroidComposeUiTest {
-        val eventsRecorder = EventsRecorder<NotificationSettingsEvent>()
+    fun `omnia - choosing a level for a network emits the expected event`() = runAndroidComposeUiTest {
+        val omniaEvents = EventsRecorder<OmniaNotificationsEvent>()
         setNotificationSettingsView(
             state = aNotificationSettingsState(
-                matrixSettings = aValidMatrixSettings(inviteForMeNotificationsEnabled = initialState),
-                eventSink = eventsRecorder
+                omnia = anOmniaNotificationsState(
+                    networks = listOf(OmniaNotificationsState.Network(OmniaNetwork.WhatsApp, OmniaNotifyLevel.All)),
+                ).copy(eventSink = omniaEvents),
             ),
         )
-        clickOn(R.string.screen_notification_settings_invite_for_me_label)
-        eventsRecorder.assertList(
-            listOf(
-                NotificationSettingsEvent.RefreshSystemNotificationsEnabled,
-                NotificationSettingsEvent.SetInviteForMeNotificationsEnabled(!initialState)
-            )
+        onNodeWithText("WhatsApp").performClick()
+        onNodeWithText("Off").performClick()
+        omniaEvents.assertSingle(OmniaNotificationsEvent.SetNetworkLevel(OmniaNetwork.WhatsApp, OmniaNotifyLevel.Off))
+    }
+
+    @Config(qualifiers = "h1280dp")
+    @Test
+    fun `omnia - unmuting a muted chat emits the expected event`() = runAndroidComposeUiTest {
+        val omniaEvents = EventsRecorder<OmniaNotificationsEvent>()
+        setNotificationSettingsView(
+            state = aNotificationSettingsState(
+                omnia = anOmniaNotificationsState().copy(eventSink = omniaEvents),
+            ),
         )
+        onNodeWithText("Family").assertIsDisplayed()
+        onAllNodesWithText("Unmute").onFirst().performClick()
+        omniaEvents.assertSingle(OmniaNotificationsEvent.Unmute(RoomId("!family:server")))
     }
 
     @Config(qualifiers = "h1024dp")
@@ -172,7 +178,7 @@ class NotificationSettingsViewTest : RobolectricTestParameter() {
                 eventSink = eventsRecorder
             ),
         )
-        clickOn(R.string.screen_notification_settings_show_all_activity_title)
+        clickOn(OmniaR.string.omnia_notif_show_all_activity_title)
         eventsRecorder.assertList(
             listOf(
                 NotificationSettingsEvent.RefreshSystemNotificationsEnabled,
@@ -251,7 +257,7 @@ class NotificationSettingsViewTest : RobolectricTestParameter() {
                 eventSink = eventsRecorder
             ),
         )
-        clickOn(R.string.screen_advanced_settings_push_provider_android)
+        scrollToAndClickOn(R.string.screen_advanced_settings_push_provider_android)
         eventsRecorder.assertList(
             listOf(
                 NotificationSettingsEvent.RefreshSystemNotificationsEnabled,
@@ -287,14 +293,11 @@ class NotificationSettingsViewTest : RobolectricTestParameter() {
             state = aNotificationSettingsState(
                 eventSink = eventsRecorder,
                 messageSound = aSoundChannelUiState(displayName = "Pixel notification"),
-                callRingtone = aSoundChannelUiState(displayName = "Pixel ringtone"),
             ),
         )
         onNodeWithText("Sound").assertIsDisplayed()
-        onNodeWithText("Message sound").assertIsDisplayed()
-        onNodeWithText("Call ringtone").assertIsDisplayed()
+        onNodeWithText("Message Sound").assertIsDisplayed()
         onNodeWithText("Pixel notification").assertIsDisplayed()
-        onNodeWithText("Pixel ringtone").assertIsDisplayed()
     }
 
     @Config(qualifiers = "h1280dp")
@@ -307,7 +310,7 @@ class NotificationSettingsViewTest : RobolectricTestParameter() {
         // The click now opens the in-app preset dialog instead of launching the system picker
         // directly; the picker only fires from the dialog's "Choose another sound..." option
         // (covered by Presenter tests + NotificationSoundPickerTest).
-        onNodeWithText("Message sound").performClick()
+        onNodeWithText("Message Sound").performClick()
         eventsRecorder.assertList(
             listOf(
                 NotificationSettingsEvent.RefreshSystemNotificationsEnabled,

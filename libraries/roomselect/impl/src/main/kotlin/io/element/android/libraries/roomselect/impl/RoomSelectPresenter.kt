@@ -26,6 +26,7 @@ import dev.zacsweers.metro.AssistedInject
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.designsystem.theme.components.SearchBarResultState
 import io.element.android.libraries.matrix.api.MatrixClientProvider
+import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.api.user.toMatrixUser
@@ -47,6 +48,7 @@ class RoomSelectPresenter(
     @Assisted private val mode: RoomSelectMode,
     @Assisted private val maxNumberOfRooms: Int,
     @Assisted private val navigator: RoomSelectNavigator,
+    @Assisted private val initialSelectedRoomId: RoomId? = null,
     private val dataSourceFactory: RoomSelectSearchDataSource.Factory,
     private val matrixClientProvider: MatrixClientProvider,
     private val sessionStore: SessionStore,
@@ -58,6 +60,7 @@ class RoomSelectPresenter(
             mode: RoomSelectMode,
             maxNumberOfRooms: Int,
             navigator: RoomSelectNavigator,
+            initialSelectedRoomId: RoomId?,
         ): RoomSelectPresenter
     }
 
@@ -154,6 +157,20 @@ class RoomSelectPresenter(
             dataSource?.setSearchQuery(searchQuery)
         }
 
+        // Omnia: pre-select the Direct Share target room once when its session's data source is ready.
+        var initialRoomApplied by remember { mutableStateOf(false) }
+        LaunchedEffect(dataSource, initialSelectedRoomId) {
+            val targetRoomId = initialSelectedRoomId
+            if (!initialRoomApplied && targetRoomId != null && dataSource != null && selectedSessionId == initialSessionId) {
+                initialRoomApplied = true
+                dataSource.selectRoomInfo(targetRoomId)?.let { info ->
+                    if (selectedRooms.none { it.roomId == info.roomId } && selectedRooms.size < maxNumberOfRooms) {
+                        selectedRooms = selectedRooms.adding(info)
+                    }
+                }
+            }
+        }
+
         // Use a key so that the rooms of the previously selected session are not rendered while loading the new ones
         val rooms by key(dataSource) {
             (dataSource?.rooms ?: flowOf(RoomSelectRooms.Empty)).collectAsState(initial = RoomSelectRooms.Empty)
@@ -212,6 +229,7 @@ class RoomSelectPresenter(
             hasRoomListError = hasRoomListError,
             otherAccounts = otherAccounts,
             isAccountListExpanded = isAccountListExpanded,
+            omniaMeta = rooms.omniaMeta,
             eventSink = ::handleEvent,
         )
     }

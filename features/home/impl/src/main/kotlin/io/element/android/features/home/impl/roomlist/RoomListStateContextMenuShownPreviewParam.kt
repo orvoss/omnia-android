@@ -16,7 +16,9 @@ open class RoomListStateContextMenuShownPreviewParam : PreviewParameterProvider<
         get() = sequenceOf(
             aContextMenuShown(hasNewContent = true),
             aContextMenuShown(isDm = true, isFavorite = true),
-            aContextMenuShown(roomName = null)
+            aContextMenuShown(roomName = null),
+            // Omnia: a muted bridged chat, with its mute ending at a time.
+            aContextMenuShown(isMuted = true, mutedUntil = 1_700_000_000_000L, isBridged = true),
         )
 }
 
@@ -25,10 +27,16 @@ internal fun aContextMenuShown(
     isDm: Boolean = false,
     hasNewContent: Boolean = false,
     isFavorite: Boolean = false,
+    isMuted: Boolean = false,
+    mutedUntil: Long? = null,
+    isBridged: Boolean = false,
 ) = RoomListState.ContextMenu.Shown(
     roomId = RoomId("!aRoom:aDomain"),
     roomName = roomName,
     isDm = isDm,
     hasNewContent = hasNewContent,
     isFavorite = isFavorite,
+    isMuted = isMuted,
+    mutedUntil = mutedUntil,
+    isBridged = isBridged,
 )

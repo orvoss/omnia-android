@@ -11,19 +11,25 @@ package io.element.android.features.messages.impl.timeline.factories
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.element.android.features.messages.impl.omnia.withOmniaDelivery
+import io.element.android.features.messages.impl.omnia.withTelegramReactions
 import io.element.android.features.messages.impl.timeline.diff.TimelineItemsCacheInvalidator
 import io.element.android.features.messages.impl.timeline.factories.event.TimelineItemEventFactory
 import io.element.android.features.messages.impl.timeline.factories.virtual.TimelineItemVirtualFactory
 import io.element.android.features.messages.impl.timeline.groups.TimelineItemGrouper
+import io.element.android.features.messages.impl.timeline.groups.omniaAlbums
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRedactedContent
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemReadMarkerModel
 import io.element.android.libraries.androidutils.diff.DiffCacheUpdater
 import io.element.android.libraries.androidutils.diff.MutableListDiffCache
 import io.element.android.libraries.core.coroutine.CoroutineDispatchers
+import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.item.event.EventTimelineItem
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
 import io.element.android.libraries.matrix.api.timeline.item.event.OtherMessageType
+import io.element.android.libraries.omnia.OmniaTelegramMessageExtras
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.Flow
@@ -49,6 +55,7 @@ class TimelineItemsFactory(
     private val eventItemFactory = eventItemFactoryCreator.create(config)
     private val _timelineItems = MutableSharedFlow<ImmutableList<TimelineItem>>(replay = 1)
     private val lock = Mutex()
+    private var lastOmniaDeletedChanges = 0
     private val diffCache = MutableListDiffCache<TimelineItem>()
     private val diffCacheUpdater = DiffCacheUpdater<MatrixTimelineItem, TimelineItem>(
         diffCache = diffCache,
@@ -67,14 +74,30 @@ class TimelineItemsFactory(
 
     val timelineItems: Flow<ImmutableList<TimelineItem>> = _timelineItems.distinctUntilChanged()
 
-    suspend fun replaceWith(timelineItems: List<MatrixTimelineItem>) = withContext(dispatchers.computation) {
+    suspend fun replaceWith(
+        timelineItems: List<MatrixTimelineItem>,
+        // Omnia: Telegram messages' real albums.
+        omniaTelegram: Map<EventId, OmniaTelegramMessageExtras> = emptyMap(),
+        // Omnia: changes when deleted messages come back from the server or are turned on or off, so they're built again.
+        omniaDeletedChanges: Int = 0,
+    ) = withContext(dispatchers.computation) {
         lock.withLock {
             diffCacheUpdater.updateWith(timelineItems)
-            buildAndEmitTimelineItemStates(timelineItems)
+            if (omniaDeletedChanges != lastOmniaDeletedChanges) {
+                lastOmniaDeletedChanges = omniaDeletedChanges
+                for (index in diffCache.indices()) {
+                    val event = diffCache.get(index) as? TimelineItem.Event
+                    if (event != null && (event.content is TimelineItemRedactedContent || event.omniaDeleted)) diffCache[index] = null
+                }
+            }
+            buildAndEmitTimelineItemStates(timelineItems, omniaTelegram)
         }
     }
 
-    private suspend fun buildAndEmitTimelineItemStates(timelineItems: List<MatrixTimelineItem>) {
+    private suspend fun buildAndEmitTimelineItemStates(
+        timelineItems: List<MatrixTimelineItem>,
+        omniaTelegram: Map<EventId, OmniaTelegramMessageExtras>,
+    ) {
         val newTimelineItemStates = ArrayList<TimelineItem>()
         for (index in diffCache.indices().reversed()) {
             val cacheItem = diffCache.get(index)
@@ -86,7 +109,11 @@ class TimelineItemsFactory(
                 newTimelineItemStates.add(cacheItem)
             }
         }
-        val result = timelineItemGrouper.group(newTimelineItemStates)
+        // Omnia: Telegram's reaction counts (a channel's never come over); albums sent as one message per photo show as one grid.
+        // Omnia: delivered or failed marks from the bridges, which change without the message changing.
+        val result = timelineItemGrouper.group(
+            newTimelineItemStates.withTelegramReactions(omniaTelegram).omniaAlbums(omniaTelegram).withOmniaDelivery(timelineItems)
+        )
             .withoutReadMarkerAtTheBottom()
             .toImmutableList()
         this._timelineItems.emit(result)

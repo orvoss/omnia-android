@@ -1,0 +1,14 @@
+# In an open chat: schedules ${TEXT} for an hour from now with "Send later".
+appId: ${APP_ID}
+---
+- tapOn:
+    id: "text_editor"
+- inputText: ${TEXT}
+- hideKeyboard
+- tapOn: "Add attachment"
+- tapOn: "Send later"
+- tapOn: "In 1 hour"
+- tapOn: "Schedule"
+- extendedWaitUntil:
+    visible: ".*: ${TEXT}"
+    timeout: 15000

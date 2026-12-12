@@ -19,10 +19,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -30,13 +32,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.compound.theme.ProvideCompoundColors
+import io.element.android.features.messages.impl.omnia.LocalOmniaFocusFlash
 import io.element.android.features.messages.impl.timeline.model.TimelineItemGroupPosition
 import io.element.android.features.messages.impl.timeline.model.bubble.BubbleState
 import io.element.android.features.messages.impl.timeline.model.bubble.BubbleStatePreviewParam
@@ -50,15 +58,23 @@ import io.element.android.libraries.designsystem.text.toPx
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.messageFromMeBackground
 import io.element.android.libraries.designsystem.theme.messageFromOtherBackground
+import io.element.android.libraries.designsystem.theme.omniaThemeRoles
+import io.element.android.libraries.omnia.needsOmniaBubbleContrast
+import io.element.android.libraries.omnia.onOmniaBubbleColors
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
 import io.element.android.libraries.ui.utils.a11y.isTalkbackActive
 import io.element.android.libraries.ui.utils.graphics.drawInLayer
 
-private val BUBBLE_RADIUS = 12.dp
+// Omnia: rounder bubbles, like Beeper.
+private val BUBBLE_RADIUS = 20.dp
+
+// Omnia: the corners where a group's bubbles meet.
+private val OMNIA_JOINED_RADIUS = 6.dp
 private val avatarRadius = AvatarSize.TimelineSender.dp / 2
 
-private val MIN_BUBBLE_WIDTH = 80.dp
+// Omnia: short messages ("ok") get a snug round bubble, like Messenger's, not one 80dp wide.
+private val MIN_BUBBLE_WIDTH = 40.dp
 
 @Composable
 fun MessageEventBubble(
@@ -92,13 +108,33 @@ fun MessageEventBubble(
     val yOffsetPx = -(NEGATIVE_MARGIN_FOR_BUBBLE + avatarRadius).toPx()
 
     val updatedBorderColor by rememberUpdatedState(borderColor)
+    // Omnia: the focused message's bubble flashes (lighter purple for yours, the accent for others'; a VS Code theme's
+    // find match colour) and bounces.
+    val omniaFocusFlash = LocalOmniaFocusFlash.current
+    val omniaFlashColor = omniaThemeRoles()?.findMatch ?: if (state.isMine) Color.White else ElementTheme.colors.bgAccentRest
+    val omniaFlashAmount = if (state.isMine) 0.25f else 0.3f
+    val omniaFromLeft = state.isMine == (LocalLayoutDirection.current == LayoutDirection.Rtl)
     BoxWithConstraints(
         modifier = modifier
+            .then(
+                if (omniaFocusFlash != null) {
+                    Modifier.graphicsLayer {
+                        scaleX = omniaFocusFlash.scale
+                        scaleY = omniaFocusFlash.scale
+                        transformOrigin = TransformOrigin(if (omniaFromLeft) 0f else 1f, 0.5f)
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .drawWithCache {
                 // Calculate the outline of the background and cache it
                 val outline = bubbleShape.createOutline(size, layoutDirection, this)
 
                 onDrawWithContent {
+                    val omniaBubbleColor = omniaFocusFlash?.tint?.takeIf { it > 0f }
+                        ?.let { lerp(backgroundBubbleColor, omniaFlashColor, omniaFlashAmount * it) }
+                        ?: backgroundBubbleColor
                     // Draw the contents in a layer to be able to clip them with the same outline
                     // For some reason, doing this clipping outside a layer messes up with the touch events
                     drawInLayer(
@@ -107,7 +143,7 @@ fun MessageEventBubble(
                         clip = true,
                     ) {
                         // Draw the background first, so that it's behind the content
-                        drawRect(backgroundBubbleColor)
+                        drawRect(omniaBubbleColor)
 
                         // Then draw the content on top of it
                         drawContent()
@@ -144,13 +180,49 @@ fun MessageEventBubble(
                         .toDp()
                 )
                 .then(clickableModifier),
-            content = content,
-        )
+        ) {
+            // Omnia: white text and icons on your own (purple) messages, and readable text on any bubble colour picked in Settings.
+            // Remembered, as building the colours copies the whole theme.
+            val omniaColors = ElementTheme.colors
+            val omniaBubble = if (state.isMine) omniaColors.messageFromMeBackground else omniaColors.messageFromOtherBackground
+            val omniaContentColors = remember(omniaColors, omniaBubble, state.isMine, customBackgroundColor == null) {
+                when {
+                    customBackgroundColor != null -> null
+                    state.isMine -> omniaColors.onOmniaBubbleColors(omniaBubble)
+                    omniaColors.needsOmniaBubbleContrast(omniaBubble) -> omniaColors.onOmniaBubbleColors(omniaBubble)
+                    else -> null
+                }
+            }
+            if (omniaContentColors != null) {
+                ProvideCompoundColors(omniaContentColors) {
+                    CompositionLocalProvider(
+                        LocalOmniaBubbleContentColor provides OmniaBubbleContent(omniaContentColors.textPrimary, omniaBubble),
+                    ) { content() }
+                }
+            } else {
+                content()
+            }
+        }
     }
 }
 
+/**
+ * Omnia: the text colour inside a coloured bubble (your own, or one recoloured for contrast), for what draws its own
+ * colours rather than the theme's, like mention pills; null in a plain bubble.
+ */
+internal val LocalOmniaBubbleContentColor = staticCompositionLocalOf<OmniaBubbleContent?> { null }
+
+/** Omnia: a coloured bubble's [content] (text) colour and its [bubble] colour. */
+internal data class OmniaBubbleContent(val content: Color, val bubble: Color)
+
+/** Omnia: whether this message ends its group (the sender's avatar goes there). */
+internal fun TimelineItemGroupPosition.isOmniaGroupEnd() =
+    this == TimelineItemGroupPosition.Last || this == TimelineItemGroupPosition.None
+
 object MessageEventBubbleDefaults {
     fun shape(cutTopStart: Boolean, groupPosition: TimelineItemGroupPosition, isMine: Boolean): Shape {
+        // Omnia: no tails; a group's bubbles join with tight corners on the sender's side, like Google Messages'.
+        if (!cutTopStart) return omniaGroupedShape(groupPosition, isMine)
         val topLeftCorner = if (cutTopStart) 0.dp else BUBBLE_RADIUS
         return when (groupPosition) {
             TimelineItemGroupPosition.First -> if (isMine) {
@@ -175,6 +247,19 @@ object MessageEventBubbleDefaults {
                     BUBBLE_RADIUS,
                     BUBBLE_RADIUS
                 )
+        }
+    }
+
+    /** Omnia: round bubbles whose corners on the sender's side are tight where they join the group's other bubbles. */
+    private fun omniaGroupedShape(groupPosition: TimelineItemGroupPosition, isMine: Boolean): Shape {
+        val joinsAbove = groupPosition == TimelineItemGroupPosition.Middle || groupPosition == TimelineItemGroupPosition.Last
+        val joinsBelow = groupPosition == TimelineItemGroupPosition.First || groupPosition == TimelineItemGroupPosition.Middle
+        val top = if (joinsAbove) OMNIA_JOINED_RADIUS else BUBBLE_RADIUS
+        val bottom = if (joinsBelow) OMNIA_JOINED_RADIUS else BUBBLE_RADIUS
+        return if (isMine) {
+            RoundedCornerShape(topStart = BUBBLE_RADIUS, topEnd = top, bottomEnd = bottom, bottomStart = BUBBLE_RADIUS)
+        } else {
+            RoundedCornerShape(topStart = top, topEnd = BUBBLE_RADIUS, bottomEnd = BUBBLE_RADIUS, bottomStart = bottom)
         }
     }
 

@@ -47,8 +47,8 @@ dependencies {
     allLibrariesImpl()
     allServicesImpl(project)
     allFeaturesImpl(project)
-    implementation(projects.appicon.element)
-    implementation(projects.appicon.enterprise)
+    // Omnia: own launcher icon (replaces appicon:element and appicon:enterprise).
+    implementation(projects.appicon.omnia)
 
     testImplementation(libs.test.junit)
     testImplementation(libs.test.parameter.injector)

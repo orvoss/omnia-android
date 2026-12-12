@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -100,6 +102,7 @@ import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextButton
 import io.element.android.libraries.designsystem.theme.components.TopAppBar
 import io.element.android.libraries.designsystem.theme.components.hide
+import io.element.android.libraries.designsystem.theme.omniaThemeRoles
 import io.element.android.libraries.designsystem.utils.OnVisibleRangeChangeEffect
 import io.element.android.libraries.designsystem.utils.lazyColumnContentPadding
 import io.element.android.libraries.designsystem.utils.scaffoldScrollableContentInsets
@@ -108,6 +111,9 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.ui.components.AttachmentThumbnail
 import io.element.android.libraries.matrix.ui.components.AttachmentThumbnailInfo
 import io.element.android.libraries.matrix.ui.model.getAvatarData
+import io.element.android.libraries.omnia.NetworkBadge
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.omnia.omniaHighlightedSearchBody
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -221,6 +227,8 @@ private fun GlobalSearchContent(
                     else -> searchResultItems(
                         results = results,
                         onSearchResultSelected = onSelectSearchResult,
+                        // Omnia: the words searched for are highlighted.
+                        query = state.queryState.text.toString(),
                     )
                 }
             }
@@ -532,6 +540,7 @@ private fun LazyListScope.searchHistory(
 private fun LazyListScope.searchResultItems(
     results: GlobalSearchResults?,
     onSearchResultSelected: (RoomId, EventId?) -> Unit,
+    query: String = "",
 ) {
     when (results) {
         null -> Unit
@@ -542,6 +551,7 @@ private fun LazyListScope.searchResultItems(
         is GlobalSearchResults.MessageSearchResults -> messageSearchResults(
             results = results.results,
             onSearchResultSelected = onSearchResultSelected,
+            query = query,
         )
     }
 }
@@ -601,13 +611,16 @@ private fun LazyListScope.roomListResults(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(
-                avatarData = result.avatarData.copy(size = AvatarSize.SearchRoomListItem),
-                avatarType = AvatarType.Room(
-                    heroes = result.heroes.map { it.copy(size = AvatarSize.SearchRoomListItem) }.toImmutableList(),
-                    isTombstoned = result.isTombstoned,
-                ),
-            )
+            // Omnia: the chat's network on its avatar.
+            OmniaBadgedAvatar(network = result.network) {
+                Avatar(
+                    avatarData = result.avatarData.copy(size = AvatarSize.SearchRoomListItem),
+                    avatarType = AvatarType.Room(
+                        heroes = result.heroes.map { it.copy(size = AvatarSize.SearchRoomListItem) }.toImmutableList(),
+                        isTombstoned = result.isTombstoned,
+                    ),
+                )
+            }
 
             Column(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -649,6 +662,7 @@ private fun LazyListScope.roomListResults(
 private fun LazyListScope.messageSearchResults(
     results: ImmutableList<MessageSearchListItem>,
     onSearchResultSelected: (RoomId, EventId?) -> Unit,
+    query: String = "",
 ) {
     if (results.isNotEmpty()) {
         item {
@@ -669,7 +683,7 @@ private fun LazyListScope.messageSearchResults(
         contentType = { _, messageSearchResult -> messageSearchResult::class.java },
         key = { _, messageSearchResult -> messageSearchResult.eventId },
     ) { index, result ->
-        val clickableModifier = Modifier.niceClickable(onClick = { onSearchResultSelected(result.roomId, result.eventId) })
+        val clickableModifier = Modifier.niceClickable(onClick = { onSearchResultSelected(result.openRoomId, result.eventId) })
         when (result) {
             is MessageSearchListItem.Message -> TextMessageSearchResultItemView(
                 modifier = clickableModifier.addSeparatorLine(color = ElementTheme.colors.separatorSecondary, isLastItem = index == results.lastIndex),
@@ -680,6 +694,8 @@ private fun LazyListScope.messageSearchResults(
                 ),
                 roomName = result.roomInfo.name ?: result.roomInfo.id.value,
                 body = result.body,
+                query = query,
+                network = result.omniaNetwork(),
                 formattedTimestamp = result.formattedTimestamp,
             )
             is MessageSearchListItem.Media -> {
@@ -692,6 +708,8 @@ private fun LazyListScope.messageSearchResults(
                     ),
                     roomName = result.roomInfo.name ?: result.roomInfo.id.value,
                     content = result.mediaContent,
+                    query = query,
+                    network = result.omniaNetwork(),
                     formattedTimestamp = result.formattedTimestamp,
                 )
             }
@@ -707,6 +725,8 @@ private fun TextMessageSearchResultItemView(
     body: String,
     formattedTimestamp: String,
     modifier: Modifier = Modifier,
+    network: OmniaNetwork? = null,
+    query: String = "",
 ) {
     Row(
         modifier = modifier
@@ -714,10 +734,13 @@ private fun TextMessageSearchResultItemView(
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(
-            avatarData = avatarData,
-            avatarType = avatarType,
-        )
+        // Omnia: the message's network on the chat's avatar.
+        OmniaBadgedAvatar(network = network) {
+            Avatar(
+                avatarData = avatarData,
+                avatarType = avatarType,
+            )
+        }
 
         Spacer(modifier = Modifier.width(16.dp))
 
@@ -741,8 +764,11 @@ private fun TextMessageSearchResultItemView(
                     color = ElementTheme.colors.textSecondary,
                 )
             }
+            val themeRoles = omniaThemeRoles()
+            val highlight = themeRoles?.findHighlightText ?: ElementTheme.colors.textPrimary
+            val highlightBg = themeRoles?.findHighlight ?: Color.Unspecified
             Text(
-                text = body,
+                text = remember(body, query, highlight, highlightBg) { omniaHighlightedSearchBody(body, query, highlight, background = highlightBg) },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 style = ElementTheme.typography.fontBodyMdRegular,
@@ -760,6 +786,8 @@ private fun MediaMessageSearchResultItemView(
     content: MediaSearchResultContent,
     formattedTimestamp: String,
     modifier: Modifier = Modifier,
+    network: OmniaNetwork? = null,
+    query: String = "",
 ) {
     Row(
         modifier = modifier
@@ -767,10 +795,13 @@ private fun MediaMessageSearchResultItemView(
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(
-            avatarData = avatarData,
-            avatarType = avatarType,
-        )
+        // Omnia: the message's network on the chat's avatar.
+        OmniaBadgedAvatar(network = network) {
+            Avatar(
+                avatarData = avatarData,
+                avatarType = avatarType,
+            )
+        }
 
         Spacer(modifier = Modifier.width(16.dp))
 
@@ -795,9 +826,15 @@ private fun MediaMessageSearchResultItemView(
                 )
             }
 
-            content.caption?.let {
+            content.caption?.let { caption ->
+                // Omnia: the matched words are highlighted in a caption as they are in a text message.
+                val themeRoles = omniaThemeRoles()
+                val highlight = themeRoles?.findHighlightText ?: ElementTheme.colors.textPrimary
+                val highlightBg = themeRoles?.findHighlight ?: Color.Unspecified
                 Text(
-                    text = it,
+                    text = remember(caption, query, highlight, highlightBg) {
+                        omniaHighlightedSearchBody(caption, query, highlight, background = highlightBg)
+                    },
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = ElementTheme.typography.fontBodyMdRegular,
@@ -886,5 +923,27 @@ internal fun GlobalSearchViewPreview(
             state = state,
             onSelectSearchResult = { _, _ -> },
         )
+    }
+}
+
+/** Omnia: the network a search result came from: its sender's bridge, or its chat's. */
+private fun MessageSearchListItem.omniaNetwork(): OmniaNetwork? {
+    return OmniaNetwork.ofUser(senderId) ?: OmniaNetwork.ofRoom(roomInfo.creators, roomInfo.heroes.map { it.userId })
+}
+
+/** Omnia: [avatar] with [network]'s badge on its corner, like the chat list. */
+@Composable
+private fun OmniaBadgedAvatar(network: OmniaNetwork?, avatar: @Composable () -> Unit) {
+    Box {
+        avatar()
+        if (network != null) {
+            NetworkBadge(
+                network = network,
+                size = 18.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 3.dp, y = 3.dp),
+            )
+        }
     }
 }

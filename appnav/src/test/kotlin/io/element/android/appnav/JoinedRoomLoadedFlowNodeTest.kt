@@ -35,6 +35,11 @@ import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.room.FakeBaseRoom
 import io.element.android.libraries.matrix.test.room.FakeJoinedRoom
 import io.element.android.libraries.matrix.test.room.aRoomInfo
+import io.element.android.libraries.omnia.OmniaChatOverrides
+import io.element.android.libraries.omnia.OmniaMergedChats
+import io.element.android.libraries.omnia.OmniaTranslated
+import io.element.android.libraries.omnia.OmniaTranslationEngine
+import io.element.android.libraries.omnia.OmniaTranslations
 import io.element.android.services.analytics.api.watchers.AnalyticsSendMessageWatcher
 import io.element.android.services.analytics.test.FakeAnalyticsService
 import io.element.android.services.analytics.test.watchers.FakeAnalyticsSendMessageWatcher
@@ -42,6 +47,7 @@ import io.element.android.services.appnavstate.api.ActiveRoomsHolder
 import io.element.android.services.appnavstate.test.FakeActiveRoomsHolder
 import io.element.android.services.appnavstate.test.FakeAppNavigationStateService
 import io.element.android.tests.testutils.robolectric.RobolectricTest
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -131,6 +137,16 @@ class JoinedRoomLoadedFlowNodeTest : RobolectricTest() {
         matrixClient = matrixClient,
         activeRoomsHolder = activeRoomsHolder,
         analyticsService = FakeAnalyticsService(),
+        omniaMergedChats = OmniaMergedChats(
+            client = FakeMatrixClient(getAccountDataLambda = { Result.success(null) }),
+            sessionCoroutineScope = backgroundScope,
+        ),
+        omniaRoomIndex = io.element.android.libraries.omnia.OmniaRoomIndex.None,
+        omniaTranslations = NoOmniaTranslations,
+        omniaChatOverrides = OmniaChatOverrides(
+            client = FakeMatrixClient(getAccountDataLambda = { Result.success(null) }),
+            sessionCoroutineScope = backgroundScope,
+        ),
     )
 
     @Test
@@ -242,4 +258,18 @@ class JoinedRoomLoadedFlowNodeTest : RobolectricTest() {
         roomFlowNodeTestHelper.assertChildHasLifecycle(JoinedRoomLoadedFlowNode.NavTarget.Messages(null), Lifecycle.State.DESTROYED)
         assertThat(activeRoomsHolder.getActiveRoom(A_SESSION_ID)).isNull()
     }
+}
+
+/** Omnia: translations switched off, for tests. */
+object NoOmniaTranslations : OmniaTranslations {
+    override val translatedRooms = MutableStateFlow(emptySet<String>())
+    override val lastEngine = MutableStateFlow<OmniaTranslationEngine?>(null)
+    override var geminiKey: String? = null
+    override val targetLanguage = "en"
+    override fun setRoomTranslated(roomId: String, translated: Boolean) = Unit
+    override suspend fun detectLanguage(texts: List<String>): String? = null
+    override suspend fun translate(texts: List<String>, target: String): List<OmniaTranslated?> = texts.map { null }
+    override fun cachedTranslation(text: String): String? = null
+    override fun outgoingLanguage(roomId: String): String? = null
+    override fun setOutgoingLanguage(roomId: String, language: String?) = Unit
 }

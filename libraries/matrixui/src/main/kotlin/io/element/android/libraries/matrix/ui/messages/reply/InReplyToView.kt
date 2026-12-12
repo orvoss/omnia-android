@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -62,6 +63,8 @@ fun InReplyToView(
     contentValidationValue: ContentValidationValue,
     modifier: Modifier = Modifier,
     maxLines: Int = 2,
+    // Omnia: the quote above a bubble draws its own background.
+    backgroundColor: Color = ElementTheme.colors.bgCanvasDefault,
 ) {
     when (inReplyTo) {
         is InReplyToDetails.Ready -> when (contentValidationValue) {
@@ -71,16 +74,17 @@ fun InReplyToView(
                 metadata = inReplyTo.metadata(hideImage),
                 maxLines = maxLines,
                 modifier = modifier,
+                backgroundColor = backgroundColor,
             )
             ContentValidationValue.Invalid -> ReplyToInvalidContent(modifier = modifier)
             is ContentValidationValue.UnrecoverableError -> ReplyToNotFoundContent(modifier = modifier)
             ContentValidationValue.Loading,
-            ContentValidationValue.Unknown -> ReplyToLoadingContent(modifier = modifier)
+            ContentValidationValue.Unknown -> ReplyToLoadingContent(modifier = modifier, backgroundColor = backgroundColor)
         }
         is InReplyToDetails.Error ->
             ReplyToErrorContent(modifier = modifier)
         is InReplyToDetails.Loading ->
-            ReplyToLoadingContent(modifier = modifier)
+            ReplyToLoadingContent(modifier = modifier, backgroundColor = backgroundColor)
     }
 }
 
@@ -91,6 +95,7 @@ private fun ReplyToReadyContent(
     metadata: InReplyToMetadata?,
     maxLines: Int,
     modifier: Modifier = Modifier,
+    backgroundColor: Color = ElementTheme.colors.bgCanvasDefault,
 ) {
     val paddings = if (metadata is InReplyToMetadata.Thumbnail) {
         PaddingValues(end = 8.dp)
@@ -99,7 +104,7 @@ private fun ReplyToReadyContent(
     }
     Row(
         modifier
-            .background(ElementTheme.colors.bgCanvasDefault)
+            .background(backgroundColor)
             .padding(paddings)
     ) {
         if (metadata is InReplyToMetadata.Thumbnail) {
@@ -135,11 +140,12 @@ private fun ReplyToReadyContent(
 @Composable
 private fun ReplyToLoadingContent(
     modifier: Modifier = Modifier,
+    backgroundColor: Color = ElementTheme.colors.bgCanvasDefault,
 ) {
     val paddings = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
     Row(
         modifier
-            .background(ElementTheme.colors.bgCanvasDefault)
+            .background(backgroundColor)
             .padding(paddings)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

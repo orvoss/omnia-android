@@ -8,6 +8,7 @@
 
 package io.element.android.x
 
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -20,6 +21,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -39,6 +41,8 @@ import io.element.android.libraries.architecture.bindings
 import io.element.android.libraries.core.log.logger.LoggerTag
 import io.element.android.libraries.designsystem.theme.ElementThemeApp
 import io.element.android.libraries.designsystem.utils.snackbar.LocalSnackbarDispatcher
+import io.element.android.libraries.omnia.OmniaClipboardPopupHost
+import io.element.android.libraries.omnia.OmniaClipboardRelay
 import io.element.android.services.analytics.compose.LocalAnalyticsService
 import io.element.android.x.di.AppBindings
 import io.element.android.x.intent.SafeUriHandler
@@ -101,6 +105,9 @@ class MainActivity : NodeActivity() {
                             modifier = Modifier,
                         )
                     }
+                    OmniaClipboardPopupHost(
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
                 }
             }
         }
@@ -152,6 +159,10 @@ class MainActivity : NodeActivity() {
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.getBooleanExtra(OmniaClipboardRelay.EXTRA_OPEN_CLIPBOARD_SETTINGS, false)) {
+            intent.removeExtra(OmniaClipboardRelay.EXTRA_OPEN_CLIPBOARD_SETTINGS)
+            OmniaClipboardRelay.requestOpenSettings()
+        }
         Timber.tag(loggerTag.value).d("onNewIntent")
         // If the mainNode is not init yet, keep the intent for later.
         // It can happen when the activity is killed by the system. The methods are called in this order :
@@ -163,14 +174,45 @@ class MainActivity : NodeActivity() {
         }
     }
 
+    // Omnia: syncs copied text to other devices while omnia is on screen and focused.
+    private val omniaClipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
+        if (hasWindowFocus() && ::appBindings.isInitialized) {
+            OmniaClipboardRelay.syncFromClipboard(this, appBindings.sessionStore(), lifecycleScope)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::appBindings.isInitialized) {
+            OmniaClipboardRelay.syncFromClipboard(this, appBindings.sessionStore(), lifecycleScope)
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         Timber.tag(loggerTag.value).d("onPause")
+        OmniaClipboardRelay.isAppForeground = false
+        getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(omniaClipboardListener)
     }
 
     override fun onResume() {
         super.onResume()
         Timber.tag(loggerTag.value).d("onResume")
+        OmniaClipboardRelay.isAppForeground = true
+        if (intent?.getBooleanExtra(OmniaClipboardRelay.EXTRA_OPEN_CLIPBOARD_SETTINGS, false) == true) {
+            intent?.removeExtra(OmniaClipboardRelay.EXTRA_OPEN_CLIPBOARD_SETTINGS)
+            OmniaClipboardRelay.requestOpenSettings()
+        }
+        val shouldRunClipboardService = OmniaClipboardRelay.shouldRunService(this)
+        val needsBackgroundRestart = OmniaClipboardRelay.isSendEnabled(this) &&
+            OmniaClipboardRelay.hasAutomaticBackgroundSync(this) &&
+            !OmniaClipboardRelay.isBackgroundMonitorActive
+        if (shouldRunClipboardService && (!OmniaClipboardRelay.isServiceRunning || needsBackgroundRestart)) {
+            OmniaClipboardRelay.syncService(this)
+        } else if (!shouldRunClipboardService && OmniaClipboardRelay.isServiceRunning) {
+            OmniaClipboardRelay.syncService(this)
+        }
+        getSystemService(ClipboardManager::class.java)?.addPrimaryClipChangedListener(omniaClipboardListener)
     }
 
     override fun onDestroy() {

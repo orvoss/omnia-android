@@ -10,6 +10,7 @@ package io.element.android.features.home.impl.filters
 
 import androidx.annotation.StringRes
 import io.element.android.features.home.impl.R
+import io.element.android.libraries.omnia.R as OmniaR
 
 /**
  * Holds the resources for the empty state when filters are applied to the room list.
@@ -42,12 +43,12 @@ data class RoomListFiltersEmptyStateResources(
                             subtitle = R.string.screen_roomlist_filter_mixed_empty_state_subtitle
                         )
                         RoomListFilter.Rooms -> RoomListFiltersEmptyStateResources(
-                            title = R.string.screen_roomlist_filter_rooms_empty_state_title,
+                            title = OmniaR.string.omnia_filter_groups_empty,
                             subtitle = R.string.screen_roomlist_filter_mixed_empty_state_subtitle
                         )
                         RoomListFilter.Favourites -> RoomListFiltersEmptyStateResources(
-                            title = R.string.screen_roomlist_filter_favourites_empty_state_title,
-                            subtitle = R.string.screen_roomlist_filter_favourites_empty_state_subtitle
+                            title = OmniaR.string.omnia_filter_pinned_empty,
+                            subtitle = OmniaR.string.omnia_filter_pinned_empty_subtitle
                         )
                         RoomListFilter.Invites -> RoomListFiltersEmptyStateResources(
                             title = R.string.screen_roomlist_filter_invites_empty_state_title,

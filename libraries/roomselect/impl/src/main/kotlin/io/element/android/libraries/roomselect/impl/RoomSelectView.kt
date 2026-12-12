@@ -11,6 +11,7 @@ package io.element.android.libraries.roomselect.impl
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -81,7 +83,9 @@ import io.element.android.libraries.matrix.ui.components.SelectedRoom
 import io.element.android.libraries.matrix.ui.components.switchaccount.AccountSwitchSection
 import io.element.android.libraries.matrix.ui.model.SelectRoomInfo
 import io.element.android.libraries.matrix.ui.model.getAvatarData
+import io.element.android.libraries.omnia.NetworkBadge
 import io.element.android.libraries.roomselect.api.RoomSelectMode
+import io.element.android.libraries.roomselect.impl.omnia.OmniaRoomSelectMeta
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -299,6 +303,7 @@ private fun LazyListScope.roomSummaryItems(
             isSelected = state.selectedRooms.any { it.roomId == roomSummary.roomId },
             onSelection = { state.eventSink(RoomSelectEvent.ToggleSelectedRoom(it)) },
             canBeSelected = state.canSelectMoreRooms,
+            omniaMeta = state.omniaMeta[roomSummary.roomId],
         )
     }
 }
@@ -371,19 +376,32 @@ private fun RoomSummaryView(
     isSelected: Boolean,
     canBeSelected: Boolean,
     onSelection: (SelectRoomInfo) -> Unit,
+    omniaMeta: OmniaRoomSelectMeta? = null,
 ) {
     ListItem(
         onClick = { onSelection(roomInfo) },
         leadingContent = ListItemContent.Custom {
-            Avatar(
-                avatarData = roomInfo.getAvatarData(size = AvatarSize.RoomSelectRoomListItem),
-                avatarType = AvatarType.Room(
-                    heroes = roomInfo.heroes.map { user ->
-                        user.getAvatarData(size = AvatarSize.RoomSelectRoomListItem)
-                    }.toImmutableList(),
-                    isTombstoned = roomInfo.isTombstoned,
-                ),
-            )
+            Box {
+                Avatar(
+                    avatarData = roomInfo.getAvatarData(size = AvatarSize.RoomSelectRoomListItem),
+                    avatarType = AvatarType.Room(
+                        heroes = roomInfo.heroes.map { user ->
+                            user.getAvatarData(size = AvatarSize.RoomSelectRoomListItem)
+                        }.toImmutableList(),
+                        isTombstoned = roomInfo.isTombstoned,
+                    ),
+                )
+                // Omnia: show the bridged network badge on the avatar corner.
+                if (omniaMeta?.network != null) {
+                    NetworkBadge(
+                        network = omniaMeta.network,
+                        size = 16.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 2.dp, y = 2.dp),
+                    )
+                }
+            }
         },
         trailingContent = ListItemContent.Checkbox(
             checked = isSelected,
@@ -400,8 +418,13 @@ private fun RoomSummaryView(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            // Omnia: bridged chats show their network (and phone number if WhatsApp DM) instead of raw bridge ghost IDs.
             val otherUserId = roomInfo.heroes.singleOrNull()?.userId?.takeIf { roomInfo.isDm }
-            val subtitle = roomInfo.canonicalAlias?.value ?: otherUserId?.value
+            val subtitle = if (omniaMeta?.network != null) {
+                omniaMeta.subtitle
+            } else {
+                roomInfo.canonicalAlias?.value ?: otherUserId?.value
+            }
             if (subtitle != null) {
                 Text(
                     text = subtitle,

@@ -29,6 +29,7 @@ import io.element.android.libraries.matrix.test.room.aRoomSummary
 import io.element.android.libraries.matrix.test.roomlist.FakeDynamicRoomList
 import io.element.android.libraries.matrix.test.roomlist.FakeRoomListService
 import io.element.android.libraries.matrix.test.sync.FakeSyncService
+import io.element.android.libraries.omnia.OmniaEncryptedReactionWatcher
 import io.element.android.libraries.push.impl.db.PushRequest
 import io.element.android.libraries.push.impl.history.FakePushHistoryService
 import io.element.android.libraries.push.impl.notifications.fixtures.aPushRequest
@@ -457,6 +458,7 @@ class SyncOnNotifiableEventTest {
             dispatchers = testCoroutineDispatchers(),
             pushHistoryService = pushHistoryService,
             opportunisticSyncTracker = tracker,
+            omniaEncryptedReactionWatcher = OmniaEncryptedReactionWatcher.None,
         )
     }
 }

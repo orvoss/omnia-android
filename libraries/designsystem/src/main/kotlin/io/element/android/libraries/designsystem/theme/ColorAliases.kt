@@ -9,6 +9,7 @@
 package io.element.android.libraries.designsystem.theme
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import io.element.android.compound.annotations.CoreColorToken
 import io.element.android.compound.previews.ColorListPreview
@@ -37,13 +38,25 @@ val SemanticColors.placeholderBackground
 
 // This color is not present in Semantic color, so put hard-coded value for now
 @OptIn(CoreColorToken::class)
+// Omnia: your own messages are purple, like Beeper's coloured bubbles (white text inside, see libraries/omnia/OmniaColors).
+// Omnia: or the colour picked in Settings (OmniaAppearance), else the accent picked there, else the VS Code theme's
+// Omnia: (its saved bubble colour, else its accent).
+// Omnia: a themed chat's own colour comes first (LocalOmniaChatBubbleColors), so this reads the composition.
 val SemanticColors.messageFromMeBackground
-    get() = if (isLight) LightColorTokens.colorGray400 else DarkColorTokens.colorGray500
+    @Composable @ReadOnlyComposable
+    get() = LocalOmniaChatBubbleColors.current?.myBubble
+        ?: OmniaAppearance.current.let { it.myBubble ?: it.accent ?: it.theme?.forMode(isDark = !isLight)?.roles?.myBubble }
+        ?: if (isLight) LightColorTokens.colorPurple900 else DarkColorTokens.colorPurple800
 
 // This color is not present in Semantic color, so put hard-coded value for now
 @OptIn(CoreColorToken::class)
+// Omnia: or the colour picked in Settings (OmniaAppearance), else the VS Code theme's.
 val SemanticColors.messageFromOtherBackground
-    get() = if (isLight) LightColorTokens.colorGray300 else DarkColorTokens.colorGray400
+    @Composable @ReadOnlyComposable
+    get() = LocalOmniaChatBubbleColors.current?.otherBubble
+        ?: OmniaAppearance.current.let { it.otherBubble ?: it.theme?.forMode(isDark = !isLight)?.roles?.otherBubble }
+        // Omnia: dark mode's grey is tinted like omnia's dark surfaces (OmniaColors).
+        ?: if (isLight) LightColorTokens.colorGray300 else Color(0xFF25252F)
 
 // This color is not present in Semantic color, so put hard-coded value for now
 @OptIn(CoreColorToken::class)

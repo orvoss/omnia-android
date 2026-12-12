@@ -53,11 +53,12 @@ class WaveformPlaybackViewTest : RobolectricTest() {
         onRoot().performTouchInput { down(centerLeft + Offset(1f, 0f)) }
         onRoot().performTouchInput { moveTo(center) }
         onRoot().performTouchInput { up() }
-        assertThat(seekProgressChanges).hasSize(3)
-        assertThat(seekProgressChanges[0]).isWithin(0.05f).of(0f)
-        assertThat(seekProgressChanges[1]).isWithin(0.05f).of(0.5f)
-        assertThat(seekProgressChanges[2]).isNull()
-        assertThat(seeks).containsExactly(seekProgressChanges[1])
+        // Omnia: seeking starts once the drag passes the touch slop (omniaWaveformSeek), not on the touch down, so a long
+        // press still reaches the message.
+        assertThat(seekProgressChanges).hasSize(2)
+        assertThat(seekProgressChanges[0]).isWithin(0.05f).of(0.5f)
+        assertThat(seekProgressChanges[1]).isNull()
+        assertThat(seeks).containsExactly(seekProgressChanges[0])
     }
 
     @Test

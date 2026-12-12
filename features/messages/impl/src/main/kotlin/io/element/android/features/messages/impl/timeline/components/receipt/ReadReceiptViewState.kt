@@ -8,6 +8,7 @@
 
 package io.element.android.features.messages.impl.timeline.components.receipt
 
+import io.element.android.features.messages.impl.omnia.OmniaDelivery
 import io.element.android.features.messages.impl.timeline.model.ReadReceiptData
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import kotlinx.collections.immutable.ImmutableList
@@ -18,6 +19,8 @@ data class ReadReceiptViewState(
     val isLastOutgoingMessage: Boolean,
     private val renderReadReceipts: Boolean,
     private val knownReceipts: ImmutableList<ReadReceiptData>,
+    // Omnia: delivered to the network (shown instead of "sent") or failed (shown on any own message).
+    val omniaDelivery: OmniaDelivery? = null,
 ) {
     val receipts = if (renderReadReceipts) knownReceipts else persistentListOf()
 }

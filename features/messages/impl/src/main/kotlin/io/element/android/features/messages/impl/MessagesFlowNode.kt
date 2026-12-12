@@ -106,7 +106,6 @@ import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.api.permalink.PermalinkData
 import io.element.android.libraries.matrix.api.room.BaseRoom
 import io.element.android.libraries.matrix.api.room.activeRoomMembers
-import io.element.android.libraries.matrix.api.room.alias.matches
 import io.element.android.libraries.matrix.api.roomlist.RoomListService
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.TimelineItemDebugInfo
@@ -117,6 +116,7 @@ import io.element.android.libraries.mediaviewer.api.GalleryInfo
 import io.element.android.libraries.mediaviewer.api.GalleryItemData
 import io.element.android.libraries.mediaviewer.api.MediaInfo
 import io.element.android.libraries.mediaviewer.api.MediaViewerEntryPoint
+import io.element.android.libraries.omnia.omniaMatches
 import io.element.android.libraries.textcomposer.mentions.LocalMentionSpanUpdater
 import io.element.android.libraries.textcomposer.mentions.MentionSpanTheme
 import io.element.android.libraries.textcomposer.mentions.MentionSpanUpdater
@@ -570,7 +570,7 @@ class MessagesFlowNode(
                     }
 
                     override fun handlePermalinkClick(data: PermalinkData.RoomLink) {
-                        callback.handlePermalinkClick(data, pushToBackstack = !room.matches(data.roomIdOrAlias))
+                        callback.handlePermalinkClick(data, pushToBackstack = !room.omniaMatches(data.roomIdOrAlias))
                     }
 
                     override fun navigateToEventDebugInfo(eventId: EventId?, debugInfo: TimelineItemDebugInfo) {

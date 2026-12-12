@@ -34,4 +34,7 @@ interface PushHandler {
         providerInfo: String,
         data: String,
     )
+
+    /** Omnia: a push with only the new unread count (a chat was read somewhere). */
+    suspend fun handleOmniaUnreadCount(push: OmniaUnreadCountPush, providerInfo: String): Boolean = false
 }

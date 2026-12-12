@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.core.net.toUri
 import io.element.android.features.contentscanner.api.ContentScannerService
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.core.extensions.mapCatchingExceptions
@@ -38,6 +39,7 @@ import io.element.android.libraries.mediaviewer.impl.model.eventId
 import io.element.android.libraries.mediaviewer.impl.model.mediaInfo
 import io.element.android.libraries.mediaviewer.impl.model.mediaSource
 import io.element.android.libraries.mediaviewer.impl.model.thumbnailSource
+import io.element.android.libraries.omnia.OmniaMediaStreams
 import io.element.android.services.toolbox.api.systemclock.SystemClock
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -63,6 +65,8 @@ class MediaViewerDataSource(
     private val pagerKeysHandler: PagerKeysHandler,
     private val contentScannerService: ContentScannerService,
     private val contentValidationCache: EventContentValidationCache,
+    // Omnia: videos play while they download.
+    private val omniaMediaStreams: OmniaMediaStreams = OmniaMediaStreams.None,
 ) {
     // List of media files that are currently being loaded
     private val mediaFiles: ConcurrentHashMap<MediaSource, MediaFile> = ConcurrentHashMap()
@@ -219,6 +223,14 @@ class MediaViewerDataSource(
             mutableStateOf(AsyncData.Uninitialized)
         }
         localMediaState.value = AsyncData.Loading()
+        // Omnia: a video from omnia's server plays as it downloads (save, share and open download it then).
+        if (data.mediaInfo.mimeType.startsWith("video/")) {
+            val streamUri = omniaMediaStreams.streamUri(data.mediaSource)
+            if (streamUri != null) {
+                localMediaState.value = AsyncData.Success(LocalMedia(streamUri.toUri(), data.mediaInfo))
+                return
+            }
+        }
         mediaLoader
             .downloadMediaFile(
                 source = data.mediaSource,
@@ -240,6 +252,25 @@ class MediaViewerDataSource(
             .onFailure {
                 localMediaState.value = AsyncData.Failure(it)
             }
+    }
+
+    /** Omnia: the media of [data] as a file, downloading a streamed video (whose media is only a stream) first. */
+    suspend fun omniaDownloaded(data: MediaViewerPageData.MediaViewerData): AsyncData<LocalMedia> {
+        val media = data.downloadedMedia.value
+        if (media !is AsyncData.Success || media.data.uri.scheme != OmniaMediaStreams.SCHEME) return media
+        return mediaLoader
+            .downloadMediaFile(
+                source = data.mediaSource,
+                mimeType = data.mediaInfo.mimeType,
+                filename = data.mediaInfo.filename
+            )
+            .onSuccess { mediaFile ->
+                mediaFiles.put(data.mediaSource, mediaFile)?.close()
+            }
+            .mapCatchingExceptions { mediaFile ->
+                localMediaFactory.createFromMediaFile(mediaFile = mediaFile, mediaInfo = data.mediaInfo)
+            }
+            .fold(onSuccess = { AsyncData.Success(it) }, onFailure = { AsyncData.Failure(it) })
     }
 
     fun validateMedia(mediaSource: MediaSource, thumbnailMediaSource: MediaSource?) {

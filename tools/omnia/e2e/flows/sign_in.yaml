@@ -1,0 +1,40 @@
+# Signs the test account in to the local server (the test build offers only that server) and dismisses the first-run
+# prompts, ending on the chat list.
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+- tapOn: "Sign in to omnia.test"
+- tapOn:
+    id: "login-email_username"
+- inputText: ${USERNAME}
+- tapOn:
+    id: "login-password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: "login-continue"
+# The analytics consent screen ("Not now") is gone since analytics were turned off (2026-11-15); still dismissed if it
+# comes back with an upstream merge.
+- extendedWaitUntil:
+    visible: "Inbox|Not now"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Not now"
+    commands:
+      - tapOn: "Not now"
+- runFlow:
+    when:
+      visible: "Allow"
+    commands:
+      - tapOn: "Allow"
+- extendedWaitUntil:
+    visible: "Inbox"
+    timeout: 30000
+# The "Back up your chats" banner.
+- runFlow:
+    when:
+      visible: "Back up your chats"
+    commands:
+      - tapOn: "Close"

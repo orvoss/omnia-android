@@ -73,6 +73,8 @@ data class HeaderNode(
 @Immutable
 data class CodeBlockNode(
     val code: String,
+    // Omnia: the block's language (`language-…` class), for the code highlighter; null if it has none.
+    val language: String? = null,
 ) : BlockNode
 
 /**

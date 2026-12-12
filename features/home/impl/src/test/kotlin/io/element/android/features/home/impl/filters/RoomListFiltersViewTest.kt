@@ -13,7 +13,6 @@ package io.element.android.features.home.impl.filters
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
-import io.element.android.features.home.impl.R
 import io.element.android.features.home.impl.filters.selection.FilterSelectionState
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.tests.testutils.EventsRecorder
@@ -21,6 +20,7 @@ import io.element.android.tests.testutils.clickOn
 import io.element.android.tests.testutils.pressTag
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Test
+import io.element.android.libraries.omnia.R as OmniaR
 
 class RoomListFiltersViewTest : RobolectricTest() {
     @Test
@@ -31,7 +31,7 @@ class RoomListFiltersViewTest : RobolectricTest() {
                 state = aRoomListFiltersState(eventSink = eventsRecorder),
             )
         }
-        clickOn(R.string.screen_roomlist_filter_rooms)
+        clickOn(OmniaR.string.omnia_filter_groups)
         eventsRecorder.assertList(
             listOf(
                 RoomListFiltersEvent.ToggleFilter(RoomListFilter.Rooms),

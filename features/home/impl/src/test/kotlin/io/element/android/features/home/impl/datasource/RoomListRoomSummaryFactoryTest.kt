@@ -13,8 +13,10 @@ import io.element.android.libraries.dateformatter.api.DateFormatter
 import io.element.android.libraries.dateformatter.test.FakeDateFormatter
 import io.element.android.libraries.eventformatter.api.RoomLatestEventFormatter
 import io.element.android.libraries.eventformatter.test.FakeRoomLatestEventFormatter
+import io.element.android.libraries.matrix.test.room.aRemoteLatestEvent
 import io.element.android.libraries.matrix.test.room.aRoomInfo
 import io.element.android.libraries.matrix.test.room.aRoomSummary
+import io.element.android.libraries.matrix.test.timeline.aProfileDetails
 import org.junit.Test
 
 class RoomListRoomSummaryFactoryTest {
@@ -36,6 +38,21 @@ class RoomListRoomSummaryFactoryTest {
         factory.create(aRoomSummary(info = aRoomInfo(isDm = false, activeMembersCount = 3)))
 
         assertThat(formatter.lastIsDmRoom).isFalse()
+    }
+
+    @Test
+    fun `a bridged chat named after the sender does not prefix its preview with the sender`() {
+        val formatter = FakeRoomLatestEventFormatter()
+        val factory = aRoomListRoomSummaryFactory(roomLatestEventFormatter = formatter)
+
+        factory.create(
+            aRoomSummary(
+                info = aRoomInfo(isDm = false, activeMembersCount = 4, name = "Erin"),
+                latestEventValue = aRemoteLatestEvent(senderProfile = aProfileDetails(displayName = "Erin")),
+            )
+        )
+
+        assertThat(formatter.lastIsDmRoom).isTrue()
     }
 }
 

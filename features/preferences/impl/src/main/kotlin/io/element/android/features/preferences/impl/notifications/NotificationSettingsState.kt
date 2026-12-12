@@ -8,6 +8,7 @@
 
 package io.element.android.features.preferences.impl.notifications
 
+import io.element.android.features.preferences.impl.notifications.omnia.OmniaNotificationsState
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.fullscreenintent.api.FullScreenIntentPermissionsState
@@ -46,6 +47,8 @@ data class NotificationSettingsState(
      * Whether to show all activity indicators in the room list, using unread messages instead of notifications.
      */
     val showAllActivityInRoomList: Boolean,
+    // Omnia: per network levels and muted chats.
+    val omnia: OmniaNotificationsState,
     val eventSink: (NotificationSettingsEvent) -> Unit,
 ) {
     sealed interface MatrixSettings {

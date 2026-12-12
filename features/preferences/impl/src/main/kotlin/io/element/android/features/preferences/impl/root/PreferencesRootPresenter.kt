@@ -13,9 +13,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import dev.zacsweers.metro.Inject
 import io.element.android.compound.theme.Theme
 import io.element.android.compound.theme.mapToTheme
@@ -34,6 +36,14 @@ import io.element.android.libraries.matrix.api.MatrixClientProvider
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.user.toMatrixUser
 import io.element.android.libraries.matrix.ui.components.switchaccount.OtherAccount
+import io.element.android.libraries.omnia.OmniaAdFilter
+import io.element.android.libraries.omnia.OmniaGeminiKeyTest
+import io.element.android.libraries.omnia.OmniaGifKeys
+import io.element.android.libraries.omnia.OmniaLinkPreviewsPrefs
+import io.element.android.libraries.omnia.OmniaReportedAds
+import io.element.android.libraries.omnia.OmniaSyncedThemes
+import io.element.android.libraries.omnia.OmniaTranslations
+import io.element.android.libraries.omnia.omniaGifKeyStatus
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.MessageTextSize
 import io.element.android.libraries.sessionstorage.api.SessionData
@@ -69,6 +79,12 @@ class PreferencesRootPresenter(
     private val preferencesAccountPresenter: Presenter<PreferencesAccountState>,
     @SessionCoroutineScope
     private val sessionCoroutineScope: CoroutineScope,
+    // Omnia
+    private val omniaReportedAds: OmniaReportedAds,
+    private val omniaTranslations: OmniaTranslations,
+    private val omniaSyncedThemes: OmniaSyncedThemes,
+    private val omniaLinkPreviewsPrefs: OmniaLinkPreviewsPrefs,
+    private val omniaGifKeys: OmniaGifKeys,
 ) : Presenter<PreferencesRootState> {
     @Composable
     override fun present(): PreferencesRootState {
@@ -142,8 +158,33 @@ class PreferencesRootPresenter(
 
         val isLocationServiceAvailable by remember { locationService.isServiceAvailable() }.collectAsState()
 
+        val omniaAdSettings by omniaReportedAds.settings.collectAsState()
+        val omniaRecentlyHiddenAds by OmniaAdFilter.recentlyHidden.collectAsState()
+        var omniaHasGeminiKey by remember { mutableStateOf(omniaTranslations.geminiKey != null) }
+        var omniaGeminiKeyTest by remember { mutableStateOf<OmniaGeminiKeyTest?>(null) }
+        val omniaLinkPreviews by omniaLinkPreviewsPrefs.enabled.collectAsState()
+        var omniaHasSavedGifKey by remember { mutableStateOf(omniaGifKeys.savedKey != null) }
+
         fun handleEvent(event: PreferencesRootEvent) {
             when (event) {
+                is PreferencesRootEvent.OmniaRemoveReportedAd -> sessionCoroutineScope.launch { omniaReportedAds.remove(event.ad) }
+                is PreferencesRootEvent.OmniaMarkNotAd -> sessionCoroutineScope.launch { omniaReportedAds.markNotAd(event.eventId) }
+                is PreferencesRootEvent.OmniaSetHideMarkedAds -> sessionCoroutineScope.launch { omniaReportedAds.setHideMarked(event.hide) }
+                is PreferencesRootEvent.OmniaSetGeminiKey -> {
+                    omniaTranslations.geminiKey = event.key.ifBlank { null }
+                    omniaHasGeminiKey = omniaTranslations.geminiKey != null
+                    omniaGeminiKeyTest = null
+                }
+                is PreferencesRootEvent.OmniaTestGeminiKey -> coroutineScope.launch {
+                    omniaGeminiKeyTest = OmniaGeminiKeyTest(event.key, null)
+                    val result = omniaTranslations.checkGeminiKey(event.key)
+                    if (omniaGeminiKeyTest?.typed == event.key) omniaGeminiKeyTest = OmniaGeminiKeyTest(event.key, result)
+                }
+                is PreferencesRootEvent.OmniaSetLinkPreviews -> omniaLinkPreviewsPrefs.setEnabled(event.enabled)
+                is PreferencesRootEvent.OmniaSetGifKey -> {
+                    omniaGifKeys.savedKey = event.key.ifBlank { null }
+                    omniaHasSavedGifKey = omniaGifKeys.savedKey != null
+                }
                 is PreferencesRootEvent.OnVersionInfoClick -> {
                     showDeveloperSettingsProvider.unlockDeveloperSettings(coroutineScope)
                 }
@@ -178,6 +219,14 @@ class PreferencesRootPresenter(
             showLocationSettings = isLocationServiceAvailable,
             snackbarMessage = snackbarMessage,
             eventSink = ::handleEvent,
+            omniaAdSettings = omniaAdSettings,
+            omniaRecentlyHiddenAds = omniaRecentlyHiddenAds.toImmutableList(),
+            omniaHasGeminiKey = omniaHasGeminiKey,
+            omniaSyncedThemes = omniaSyncedThemes,
+            omniaGeminiKeyTest = omniaGeminiKeyTest,
+            omniaLinkPreviews = omniaLinkPreviews,
+            omniaGifKeyStatus = omniaGifKeyStatus(hasBuiltIn = omniaGifKeys.hasBuiltInKey, hasSaved = omniaHasSavedGifKey),
+            omniaHasSavedGifKey = omniaHasSavedGifKey,
         )
     }
 

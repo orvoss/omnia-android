@@ -174,6 +174,21 @@ class DefaultRoomLatestEventFormatterTest : RobolectricTest() {
         assertThat(boldSpanStyle.end).isEqualTo(senderName.length + 2)
     }
 
+    // Omnia
+    @Test
+    @Config(qualifiers = "en")
+    fun `a message that is only a reel link previews as Reel`() {
+        val link = "https://www.instagram.com/reel/AbC123/"
+        val body = "$link ($link?igsh=xyz)"
+        fun preview(body: String, dm: Boolean) = formatter.format(
+            createLatestEvent(sentByYou = false, senderDisplayName = "Alice", content = MessageContent(body, null, false, null, TextMessageType(body, null))),
+            dm,
+        ).toString()
+        assertThat(preview(body, dm = true)).isEqualTo("Reel")
+        assertThat(preview(body, dm = false)).isEqualTo("⁨Alice⁩: Reel")
+        assertThat(preview("look $link", dm = true)).isEqualTo("look $link")
+    }
+
     // region Message contents
 
     @Test

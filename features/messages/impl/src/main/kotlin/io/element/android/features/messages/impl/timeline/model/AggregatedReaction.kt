@@ -24,11 +24,13 @@ private const val MAX_DISPLAY_CHARS = 16
  * @property currentUserId the ID of the currently logged in user
  * @property key the full reaction key (e.g. "👍", "YES!")
  * @property senders the list of users who sent the reactions
+ * @property omniaCount Omnia: the network's own count (Telegram's), when it knows of more reactions than [senders].
  */
 data class AggregatedReaction(
     val currentUserId: UserId,
     val key: String,
-    val senders: ImmutableList<AggregatedReactionSender>
+    val senders: ImmutableList<AggregatedReactionSender>,
+    val omniaCount: Int? = null,
 ) {
     /**
      * The key to be displayed on screen.
@@ -40,7 +42,7 @@ data class AggregatedReaction(
     /**
      * The number of users who reacted with this key.
      */
-    val count: Int = senders.count()
+    val count: Int = maxOf(senders.count(), omniaCount ?: 0)
 
     /**
      * True if the reaction has (also) been sent by the current user.

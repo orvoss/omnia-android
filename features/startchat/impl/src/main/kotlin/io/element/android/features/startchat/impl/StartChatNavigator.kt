@@ -23,6 +23,9 @@ interface StartChatNavigator : Plugin {
     fun onShowJoinRoomByAddress()
     fun onDismissJoinRoomByAddress()
     fun onOpenRoomDirectory()
+
+    // Omnia: opens "New chat on a network".
+    fun onOmniaNewChat() {}
 }
 
 class DefaultStartChatNavigator(
@@ -46,5 +49,10 @@ class DefaultStartChatNavigator(
 
     override fun onDismissJoinRoomByAddress() {
         overlay.hide()
+    }
+
+    // Omnia: new chat on a bridged network.
+    override fun onOmniaNewChat() {
+        backstack.push(NavTarget.OmniaNewChat)
     }
 }

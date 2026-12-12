@@ -137,6 +137,23 @@ fun RoomListFiltersView(
                 )
             }
         }
+        // Omnia: one chip per network; picking one hides the others until it's cleared.
+        state.networks.forEach { network ->
+            if (state.selectedNetwork == null || state.selectedNetwork == network) {
+                item("omnia_network_${network.name}") {
+                    NetworkFilterChip(
+                        network = network,
+                        selected = state.selectedNetwork == network,
+                        onClick = {
+                            if (state.selectedNetwork == null) scrollToStart++
+                            state.eventSink(RoomListFiltersEvent.ToggleNetwork(network))
+                        },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            }
+        }
+        // Omnia: the archive is the bottom bar's Archive button.
     }
 }
 

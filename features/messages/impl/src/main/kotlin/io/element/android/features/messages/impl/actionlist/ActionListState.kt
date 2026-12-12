@@ -29,6 +29,10 @@ data class ActionListState(
             val recentEmojis: ImmutableList<String>,
             val verifiedUserSendFailure: VerifiedUserSendFailure,
             val actions: ImmutableList<TimelineItemAction>,
+            // Omnia: the network only takes [recentEmojis] as reactions, so there's no picker for others.
+            val omniaOnlyListedReactions: Boolean = false,
+            // Omnia: the user's favourite reactions (shown as [recentEmojis]), editable in the menu; null without them.
+            val omniaFavourites: ImmutableList<String>? = null,
         ) : Target
     }
 }

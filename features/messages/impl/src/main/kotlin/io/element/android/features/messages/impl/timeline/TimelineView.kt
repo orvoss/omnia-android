@@ -151,6 +151,8 @@ fun TimelineView(
     forceJumpToReadMarkerVisibility: Boolean = false,
     nestedScrollConnection: NestedScrollConnection = rememberNestedScrollInteropConnection(),
     floatingDateTopOffset: Dp = 0.dp,
+    // Omnia: a floating button under the jump buttons (a Telegram channel's Discuss).
+    omniaFloatingButton: (@Composable () -> Unit)? = null,
 ) {
     fun clearFocusRequestState() {
         state.eventSink(TimelineEvent.ClearFocusRequestState)
@@ -336,6 +338,7 @@ fun TimelineView(
                 onFocusEventRender = ::onFocusEventRender,
                 onMarkAllAsRead = ::onMarkAllAsRead,
                 onFocusOnEvent = ::onFocusOnEvent,
+                omniaFloatingButton = omniaFloatingButton,
             )
 
             FloatingDateBadgeOverlay(
@@ -481,6 +484,7 @@ private fun BoxScope.TimelineScrollHelper(
     onFocusEventRender: () -> Unit,
     onMarkAllAsRead: () -> Unit,
     onFocusOnEvent: (EventId) -> Unit,
+    omniaFloatingButton: (@Composable () -> Unit)? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val isScrollFinished by remember { derivedStateOf { !lazyListState.isScrollInProgress } }
@@ -596,7 +600,9 @@ private fun BoxScope.TimelineScrollHelper(
     Column(
         modifier = Modifier
             .align(Alignment.BottomEnd)
-            .padding(end = 24.dp, bottom = 16.dp)
+            .padding(end = if (omniaFloatingButton != null) 16.dp else 24.dp, bottom = 16.dp),
+        // Omnia: the jump buttons centred over a bigger floating button.
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         JumpToPositionButton(
             icon = CompoundIcons.ChevronUp(),
@@ -621,6 +627,9 @@ private fun BoxScope.TimelineScrollHelper(
                 testTag = TestTags.jumpToBottomButton,
                 dotAlignment = Alignment.BottomCenter,
             )
+        }
+        omniaFloatingButton?.let {
+            Box(modifier = Modifier.padding(top = 12.dp)) { it() }
         }
     }
 }

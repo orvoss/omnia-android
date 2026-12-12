@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Omnia: the app icon's O as the notification icon (one colour, as Android requires; overrides designsystem's Element one). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group android:pivotX="12" android:pivotY="12" android:rotation="20">
+        <path
+            android:fillColor="#FF000000"
+            android:fillType="evenOdd"
+            android:pathData="M2,12a10,10 0,1 0,20 0a10,10 0,1 0,-20 0zM8.6,12a3.4,6.7 0,1 0,6.8 0a3.4,6.7 0,1 0,-6.8 0z" />
+    </group>
+</vector>

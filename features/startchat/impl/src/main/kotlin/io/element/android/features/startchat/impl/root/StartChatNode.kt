@@ -11,6 +11,8 @@ package io.element.android.features.startchat.impl.root
 import android.app.Activity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import com.bumble.appyx.core.lifecycle.subscribe
 import com.bumble.appyx.core.modality.BuildContext
@@ -25,6 +27,8 @@ import io.element.android.features.startchat.impl.StartChatNavigator
 import io.element.android.libraries.deeplink.api.usecase.InviteFriendsUseCase
 import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.matrix.api.core.toRoomIdOrAlias
+import io.element.android.libraries.omnia.OmniaBridgeLogins
+import io.element.android.libraries.omnia.omniaNewChatNetworks
 import io.element.android.services.analytics.api.AnalyticsService
 
 @ContributesNode(SessionScope::class)
@@ -35,6 +39,8 @@ class StartChatNode(
     private val presenter: StartChatPresenter,
     private val analyticsService: AnalyticsService,
     private val inviteFriendsUseCase: InviteFriendsUseCase,
+    // Omnia: whether "New chat on a network" is offered.
+    private val omniaBridgeLogins: OmniaBridgeLogins,
 ) : Node(buildContext, plugins = plugins) {
     private val navigator = plugins<StartChatNavigator>().first()
 
@@ -48,6 +54,8 @@ class StartChatNode(
     override fun View(modifier: Modifier) {
         val state = presenter.present()
         val activity = requireNotNull(LocalActivity.current)
+        // Omnia: offered when the server has bridges with a provisioning API (null: no such service).
+        val omniaNewChatOffered by produceState(false) { value = omniaNewChatNetworks(omniaBridgeLogins.available(), null).isNotEmpty() }
         StartChatView(
             state = state,
             modifier = modifier,
@@ -58,7 +66,8 @@ class StartChatNode(
             },
             onJoinByAddressClick = navigator::onShowJoinRoomByAddress,
             onInviteFriendsClick = { invitePeople(activity) },
-            onRoomDirectorySearchClick = navigator::onOpenRoomDirectory
+            onRoomDirectorySearchClick = navigator::onOpenRoomDirectory,
+            onOmniaNewChatClick = navigator::onOmniaNewChat.takeIf { omniaNewChatOffered },
         )
     }
 

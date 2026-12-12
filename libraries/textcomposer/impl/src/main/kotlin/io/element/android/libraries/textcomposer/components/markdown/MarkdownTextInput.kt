@@ -131,6 +131,8 @@ fun MarkdownTextInput(
             }
         },
         update = { editText ->
+            // Omnia: the hint can change after the chat opens ("RCS message" once the chat's features are known).
+            if (editText.hint != placeholder) editText.hint = placeholder
             editText.contentDescription = placeholder
             editText.applyStyleInCompose(richTextEditorStyle)
             editText.onEnterKeyListener = {

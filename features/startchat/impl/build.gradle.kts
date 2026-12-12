@@ -40,6 +40,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(projects.features.createroom.api)
     implementation(projects.features.enterprise.api)
+    // Omnia: new chats on bridged networks (OmniaBridgeLogins, NetworkBadge).
+    implementation(projects.libraries.omnia)
     api(projects.features.startchat.api)
 
     testCommonDependencies(libs, true)

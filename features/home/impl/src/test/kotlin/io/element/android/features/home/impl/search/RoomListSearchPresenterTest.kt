@@ -10,6 +10,10 @@ package io.element.android.features.home.impl.search
 
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.home.impl.datasource.aRoomListRoomSummaryFactory
+import io.element.android.features.home.impl.omnia.anOmniaChatOverrides
+import io.element.android.features.home.impl.omnia.anOmniaFolders
+import io.element.android.features.home.impl.omnia.anOmniaHidden
+import io.element.android.features.home.impl.omnia.anOmniaMergedChats
 import io.element.android.libraries.dateformatter.test.FakeDateFormatter
 import io.element.android.libraries.eventformatter.test.FakeRoomLatestEventFormatter
 import io.element.android.libraries.matrix.api.roomlist.RoomListFilter
@@ -17,6 +21,7 @@ import io.element.android.libraries.matrix.api.roomlist.RoomListService
 import io.element.android.libraries.matrix.test.room.aRoomSummary
 import io.element.android.libraries.matrix.test.roomlist.FakeDynamicRoomList
 import io.element.android.libraries.matrix.test.roomlist.FakeRoomListService
+import io.element.android.libraries.omnia.OmniaGoneRooms
 import io.element.android.tests.testutils.lambda.assert
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.test
@@ -145,6 +150,11 @@ fun TestScope.createRoomListSearchPresenter(
                     ),
                     coroutineDispatchers = testCoroutineDispatchers(),
                     coroutineScope = coroutineScope,
+                    omniaHidden = anOmniaHidden(),
+                    omniaChatOverrides = anOmniaChatOverrides(),
+                    omniaFolders = anOmniaFolders(),
+                    omniaMergedChats = anOmniaMergedChats(),
+                    omniaGoneRooms = OmniaGoneRooms.None,
                 )
             }
         }

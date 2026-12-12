@@ -20,6 +20,8 @@ data class MediaPlayerControllerState(
     val isMuted: Boolean,
     val seekingToMillis: Long?,
     val playbackSpeed: Float,
+    /** Omnia: the player failed (and wasn't restarted by itself): the video shows an error with a retry button. */
+    val playbackError: Boolean = false,
 ) {
     /**
      * The progress in milliseconds to display. When [seekingToMillis] is non-null (during a seek operation),

@@ -9,11 +9,15 @@
 package io.element.android.features.preferences.impl.notifications
 
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import io.element.android.features.preferences.impl.notifications.omnia.OmniaNotificationsState
 import io.element.android.libraries.architecture.AsyncAction
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.fullscreenintent.api.FullScreenIntentPermissionsState
 import io.element.android.libraries.fullscreenintent.api.aFullScreenIntentPermissionsState
+import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.room.RoomNotificationMode
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.omnia.OmniaNotifyLevel
 import io.element.android.libraries.preferences.api.store.NotificationSound
 import io.element.android.libraries.pushproviders.api.Distributor
 import kotlinx.collections.immutable.toImmutableList
@@ -155,6 +159,9 @@ open class NotificationSettingsStatePreviewParam : PreviewParameterProvider<Noti
                 aNotificationSettingsState(
                     currentPushDistributor = AsyncData.Failure(Exception("Failed to get distributor")),
                 ),
+            ) + listOf(
+                // Omnia: no networks or muted chats yet
+                aNotificationSettingsState(omnia = OmniaNotificationsState.Empty),
             ),
         ).flatten()
 }
@@ -176,6 +183,7 @@ fun aNotificationSettingsState(
     pendingMessageSoundPickerLaunch: Int = 0,
     pendingCallRingtonePickerLaunch: Int = 0,
     showAllActivityInRoomList: Boolean = false,
+    omnia: OmniaNotificationsState = anOmniaNotificationsState(),
     eventSink: (NotificationSettingsEvent) -> Unit = {},
 ) = NotificationSettingsState(
     matrixSettings = matrixSettings,
@@ -192,7 +200,24 @@ fun aNotificationSettingsState(
     pendingMessageSoundPickerLaunch = pendingMessageSoundPickerLaunch,
     pendingCallRingtonePickerLaunch = pendingCallRingtonePickerLaunch,
     showAllActivityInRoomList = showAllActivityInRoomList,
+    omnia = omnia,
     eventSink = eventSink,
+)
+
+fun anOmniaNotificationsState(
+    networks: List<OmniaNotificationsState.Network> = listOf(
+        OmniaNotificationsState.Network(OmniaNetwork.WhatsApp, OmniaNotifyLevel.All),
+        OmniaNotificationsState.Network(OmniaNetwork.Telegram, OmniaNotifyLevel.MentionsOnly),
+        OmniaNotificationsState.Network(OmniaNetwork.Instagram, OmniaNotifyLevel.Off),
+    ),
+    mutedChats: List<OmniaNotificationsState.MutedChat> = listOf(
+        OmniaNotificationsState.MutedChat(RoomId("!family:server"), "Family", until = null),
+        OmniaNotificationsState.MutedChat(RoomId("!work:server"), "Work chat", until = 1_800_000_000_000L),
+    ),
+) = OmniaNotificationsState(
+    networks = networks.toImmutableList(),
+    mutedChats = mutedChats.toImmutableList(),
+    eventSink = {},
 )
 
 fun aValidMatrixSettings(

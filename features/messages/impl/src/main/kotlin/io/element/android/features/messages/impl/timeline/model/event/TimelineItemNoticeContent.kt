@@ -10,6 +10,7 @@ package io.element.android.features.messages.impl.timeline.model.event
 
 import io.element.android.libraries.htmlrenderer.api.DocumentNode
 import io.element.android.libraries.matrix.ui.messages.toPlainText
+import io.element.android.libraries.omnia.OmniaCallLog
 import org.jsoup.nodes.Document
 
 data class TimelineItemNoticeContent(
@@ -18,6 +19,8 @@ data class TimelineItemNoticeContent(
     override val formattedBody: CharSequence,
     override val isEdited: Boolean,
     override val messageTree: DocumentNode? = null,
+    // Omnia: a Messenger or Instagram call (the patched Meta bridges' `fi.mau.meta.call`), drawn as a call.
+    val omniaCall: OmniaCallLog? = null,
 ) : TimelineItemTextBasedContent {
     override val type: String = "TimelineItemNoticeContent"
     override val plainText: String = htmlDocument?.toPlainText() ?: body

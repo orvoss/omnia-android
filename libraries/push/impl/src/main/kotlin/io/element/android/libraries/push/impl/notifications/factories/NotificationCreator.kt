@@ -13,6 +13,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Bundle
 import androidx.annotation.ColorInt
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationCompat.MessagingStyle
 import androidx.core.app.Person
@@ -31,8 +32,11 @@ import io.element.android.libraries.matrix.api.timeline.item.event.EventType
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 import io.element.android.libraries.matrix.ui.model.getBestName
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.push.impl.omnia.omniaCopyCodeAction
 import io.element.android.libraries.push.api.notifications.NotificationBitmapLoader
 import io.element.android.libraries.push.impl.R
+import io.element.android.libraries.push.impl.notifications.OMNIA_REACTION_EVENT_TYPE
 import io.element.android.libraries.push.impl.notifications.RoomEventGroupInfo
 import io.element.android.libraries.push.impl.notifications.channels.NotificationChannels
 import io.element.android.libraries.push.impl.notifications.debug.annotateForDebug
@@ -153,7 +157,8 @@ class DefaultNotificationCreator(
         events: List<NotifiableMessageEvent>,
     ): Notification {
         // Build the pending intent for when the notification is clicked
-        val eventId = events.firstOrNull()?.eventId
+        // Omnia: a reaction isn't in the timeline, so its notification opens the chat without focusing it.
+        val eventId = events.firstOrNull()?.takeIf { it.type != OMNIA_REACTION_EVENT_TYPE }?.eventId
         val openIntent = when {
             threadId != null -> pendingIntentFactory.createOpenThreadPendingIntent(roomInfo.sessionId, roomInfo.roomId, eventId, threadId)
             else -> pendingIntentFactory.createOpenRoomPendingIntent(
@@ -167,10 +172,16 @@ class DefaultNotificationCreator(
         val channelId = if (containsMissedCall) {
             notificationChannels.getChannelForIncomingCall(false)
         } else {
-            notificationChannels.getChannelIdForMessage(
-                sessionId = roomInfo.sessionId,
-                noisy = roomInfo.shouldBing,
-            )
+            // Omnia: noisy messages from a bridged network use that network's channel.
+            val network = events.lastOrNull()?.senderId?.let { OmniaNetwork.ofUser(it) }
+            if (roomInfo.shouldBing && network != null) {
+                notificationChannels.getChannelIdForNetwork(roomInfo.sessionId, network)
+            } else {
+                notificationChannels.getChannelIdForMessage(
+                    sessionId = roomInfo.sessionId,
+                    noisy = roomInfo.shouldBing,
+                )
+            }
         }
         // A category allows groups of notifications to be ranked and filtered – per user or system settings.
         // For example, alarm notifications should display before promo notifications, or message from known contact
@@ -229,6 +240,18 @@ class DefaultNotificationCreator(
                     null
                 }
             )
+            .apply {
+                // Omnia: the network's logo and colour as the small icon, and its name in the header, so the
+                // network shows even when the notification is collapsed. The latest message's sender decides.
+                events.lastOrNull { !it.outGoingMessage }?.senderId?.let { OmniaNetwork.ofUser(it) }?.let { network ->
+                    setSmallIcon(network.notificationIcon)
+                    setColor(network.color.toArgb())
+                    val account = roomInfo.sessionId.value.takeIf { roomInfo.showSessionId }
+                    setSubText(listOfNotNull(network.displayName, account).joinToString(" · "))
+                }
+            }
+            // Omnia: a verification code can be copied from the notification, first so it's never folded away.
+            .addAction(events.lastOrNull { !it.outGoingMessage }?.let { omniaCopyCodeAction(context, roomInfo.roomId, it.body) })
             // Mark room/thread as read
             .addAction(markAsReadActionFactory.create(roomInfo, threadId))
             .setContentIntent(openIntent)
@@ -247,10 +270,14 @@ class DefaultNotificationCreator(
                 // Quick reply
                 if (!roomInfo.hasSmartReplyError) {
                     val latestEventId = events.lastOrNull()?.eventId
-                    addAction(quickReplyActionFactory.create(roomInfo, latestEventId, threadId))
+                    // Omnia: in a merged chat, the reply goes to the latest message's room.
+                    val omniaReplyRoomId = events.lastOrNull()?.omniaRoomId?.let { runCatching { RoomId(it) }.getOrNull() }
+                    addAction(quickReplyActionFactory.create(roomInfo, latestEventId, threadId, omniaReplyRoomId))
                 }
             }
             .setTicker(tickerText)
+            // Omnia: a reaction doesn't make the chat unread, so clearReadRoomsNotifications must leave it.
+            .addExtras(Bundle().apply { putBoolean(OMNIA_LATEST_IS_REACTION, events.lastOrNull()?.type == OMNIA_REACTION_EVENT_TYPE) })
             .build()
     }
 
@@ -570,6 +597,9 @@ class DefaultNotificationCreator(
 
     companion object {
         const val MESSAGE_EVENT_ID = "message_event_id"
+
+        /** Omnia: a notification extra, true when its latest message is a reaction. */
+        const val OMNIA_LATEST_IS_REACTION = "omnia_latest_is_reaction"
         private const val FALLBACK_COUNTER_EXTRA = "COUNTER"
     }
 }

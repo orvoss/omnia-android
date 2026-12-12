@@ -42,6 +42,8 @@ class ForwardMessagesPresenter(
     private val forwardingActionState: MutableState<AsyncAction<List<RoomId>>> = mutableStateOf(AsyncAction.Uninitialized)
 
     fun onRoomSelected(roomIds: List<RoomId>) {
+        // Omnia: ignore duplicate Send taps while forwarding is in progress.
+        if (forwardingActionState.value.isLoading()) return
         sessionCoroutineScope.forwardEvents(eventIds, roomIds)
     }
 

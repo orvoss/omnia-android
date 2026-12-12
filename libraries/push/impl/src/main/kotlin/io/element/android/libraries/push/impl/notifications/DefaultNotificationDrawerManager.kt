@@ -20,8 +20,12 @@ import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrixmedia.api.ImageLoaderHolder
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.omnia.OmniaNotificationRules
+import io.element.android.libraries.omnia.isBridgeNoiseNotification
 import io.element.android.libraries.push.api.notifications.NotificationCleaner
 import io.element.android.libraries.push.api.notifications.NotificationIdProvider
+import io.element.android.libraries.push.impl.notifications.factories.DefaultNotificationCreator
 import io.element.android.libraries.push.impl.notifications.factories.NotificationCreator
 import io.element.android.libraries.push.impl.notifications.model.FallbackNotifiableEvent
 import io.element.android.libraries.push.impl.notifications.model.InviteNotifiableEvent
@@ -60,6 +64,10 @@ class DefaultNotificationDrawerManager(
     private val lockScreenService: LockScreenService,
     sessionObserver: SessionObserver,
 ) : NotificationCleaner {
+    // Omnia: for omniaArranged.
+    internal fun appNavigationState() = appNavigationStateService.appNavigationState.value
+    internal suspend fun matrixClient(sessionId: SessionId) = matrixClientProvider.getOrRestore(sessionId).getOrNull()
+
     // TODO EAx add a setting per user for this
     private val useCompleteNotificationFormat = true
 
@@ -112,7 +120,8 @@ class DefaultNotificationDrawerManager(
     }
 
     suspend fun onNotifiableEventsReceived(notifiableEvents: List<NotifiableEvent>) {
-        val eventsToNotify = notifiableEvents.filter { !appNavigationStateService.appNavigationState.value.shouldIgnoreEvent(it) }
+        // Omnia: hidden chats, bridge noise and merged chats.
+        val eventsToNotify = omniaArranged(notifiableEvents).filter { !appNavigationStateService.appNavigationState.value.shouldIgnoreEvent(it) }
         renderEvents(eventsToNotify)
     }
 
@@ -198,10 +207,16 @@ class DefaultNotificationDrawerManager(
         coroutineScope.launch {
             val client = matrixClientProvider.getOrRestore(sessionId).getOrElse { return@launch }
 
+            // Omnia: a merged chat's notification is under its main room, so every room of the chat counts.
+            val omniaRules = OmniaNotificationRules.load(client)
             notificationsGroupedByRoomId.forEach { (roomId, notification) ->
-                val roomInfo = client.getRoomInfo(roomId).getOrNull() ?: return@forEach
+                // Omnia: a just-posted notification stays: the room's unread counts may not have caught up with the push yet.
+                if (System.currentTimeMillis() - notification.postTime < OMNIA_READ_CLEAR_GRACE_MS) return@forEach
+                // Omnia: a reaction doesn't make the chat unread; its notification goes when the chat is opened or it's swiped away.
+                if (notification.notification?.extras?.getBoolean(DefaultNotificationCreator.OMNIA_LATEST_IS_REACTION) == true) return@forEach
+                val roomInfos = omniaRules.chatRooms(roomId).map { client.getRoomInfo(it).getOrNull() ?: return@forEach }
 
-                if (roomInfo.numUnreadNotifications > 0L || roomInfo.numUnreadMessages > 0 || roomInfo.numUnreadMentions > 0) {
+                if (roomInfos.any { it.numUnreadNotifications > 0L || it.numUnreadMessages > 0 || it.numUnreadMentions > 0 }) {
                     return@forEach
                 }
 
@@ -255,6 +270,51 @@ class DefaultNotificationDrawerManager(
                     eventsToProcess = notifiableEvents,
                     imageLoader = imageLoader,
                 )
+            }
+        }
+    }
+}
+
+private const val OMNIA_READ_CLEAR_GRACE_MS = 60_000L
+
+/**
+ * Omnia: drops notifications for hidden chats, bridge housekeeping, networks set to quiet and the other rooms of an open
+ * merged chat, and shows a merged chat's notifications under its main room (and its name given in omnia), so the chat
+ * notifies once.
+ */
+private suspend fun DefaultNotificationDrawerManager.omniaArranged(events: List<NotifiableEvent>): List<NotifiableEvent> {
+    val appState = appNavigationState()
+    return events.groupBy { it.sessionId }.flatMap { (sessionId, sessionEvents) ->
+        val rules = matrixClient(sessionId)?.let { OmniaNotificationRules.load(it) } ?: OmniaNotificationRules.None
+        val openRoomId = appState.navigationState.currentRoomId()
+            .takeIf { appState.isInForeground && appState.navigationState.currentSessionId() == sessionId }
+        sessionEvents.mapNotNull { event ->
+            when {
+                event is NotifiableRingingCallEvent -> event
+                rules.isHidden(event.roomId) -> null
+                event is NotifiableMessageEvent && isBridgeNoiseNotification(event.senderId, event.body, event.eventId) -> null
+                event is NotifiableMessageEvent && rules.silencedByNetwork(event.senderId, event.hasMentionOrReply) -> null
+                event.roomId != openRoomId && rules.isInOpenChat(event.roomId, openRoomId) -> null
+                event is NotifiableMessageEvent -> {
+                    // The chat's name and photo given in omnia, if any (in a DM, they're the person's too).
+                    val chatName = rules.chatName(event.roomId)
+                    val chatPhoto = rules.chatPhoto(event.roomId)
+                    val notificationRoom = rules.notificationRoom(event.roomId)
+                    event.copy(
+                        roomId = notificationRoom,
+                        // Replying from the notification goes to the message's own room (its network).
+                        omniaRoomId = event.roomId.value.takeIf { notificationRoom != event.roomId },
+                        roomName = chatName ?: event.roomName,
+                        senderDisambiguatedDisplayName = chatName?.takeIf { event.roomIsDm } ?: event.senderDisambiguatedDisplayName,
+                        roomAvatarPath = chatPhoto ?: event.roomAvatarPath,
+                        senderAvatarPath = chatPhoto?.takeIf { event.roomIsDm } ?: event.senderAvatarPath,
+                        // A bridged chat has the bridge bot in it, so Matrix's push rules count even a DM as a group
+                        // ("notify without sound") and it landed in the silent channel. People on a network always bing;
+                        // muted chats and the network's own setting (silencedByNetwork) have already been left out.
+                        noisy = event.noisy || OmniaNetwork.ofUser(event.senderId) != null,
+                    )
+                }
+                else -> event
             }
         }
     }

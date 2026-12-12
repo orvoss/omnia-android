@@ -49,6 +49,8 @@ dependencies {
     implementation(projects.libraries.core)
     implementation(projects.libraries.di)
     implementation(projects.libraries.matrix.api)
+    // Omnia: runtime Firebase options fetched from /_omnia/provision/client-config.
+    implementation(projects.libraries.omnia)
     implementation(projects.libraries.push.api)
     implementation(projects.libraries.sessionStorage.api)
     implementation(projects.libraries.troubleshoot.api)

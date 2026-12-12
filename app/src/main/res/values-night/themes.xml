@@ -9,7 +9,8 @@
 
     <style name="Theme.ElementX.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splashscreen_bg_dark</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/transparent</item>
+        <!-- Omnia: the Omnia icon on the splash screen. -->
+        <item name="windowSplashScreenAnimatedIcon">@drawable/omnia_splash_icon</item>
         <item name="postSplashScreenTheme">@style/Theme.ElementX</item>
         <item name="android:windowBackground">@color/splashscreen_bg_dark</item>
         <item name="android:statusBarColor">@color/splashscreen_bg_dark</item>

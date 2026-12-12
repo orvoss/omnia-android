@@ -26,10 +26,17 @@ class TimelineItemActionComparator : Comparator<TimelineItemAction> {
         TimelineItemAction.CopyLink,
         TimelineItemAction.Pin,
         TimelineItemAction.Unpin,
+        // Omnia
+        TimelineItemAction.OmniaTranslate,
+        TimelineItemAction.OmniaShowOriginal,
+        TimelineItemAction.OmniaOpenInTelegram,
+        TimelineItemAction.OmniaMakeTask,
+        TimelineItemAction.OmniaSelect,
         TimelineItemAction.CopyText,
         TimelineItemAction.CopyCaption,
         TimelineItemAction.RemoveCaption,
         TimelineItemAction.ViewSource,
+        TimelineItemAction.OmniaReportAd,
         TimelineItemAction.ReportContent,
         TimelineItemAction.Redact,
         // Not rendered in the action list, but have to be listed here for exhaustiveness.

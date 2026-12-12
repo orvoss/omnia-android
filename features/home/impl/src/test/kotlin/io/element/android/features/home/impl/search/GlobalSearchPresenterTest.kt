@@ -11,6 +11,10 @@ package io.element.android.features.home.impl.search
 
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.home.impl.datasource.aRoomListRoomSummaryFactory
+import io.element.android.features.home.impl.omnia.anOmniaChatOverrides
+import io.element.android.features.home.impl.omnia.anOmniaFolders
+import io.element.android.features.home.impl.omnia.anOmniaHidden
+import io.element.android.features.home.impl.omnia.anOmniaMergedChats
 import io.element.android.features.home.impl.search.history.FakeSearchHistoryStore
 import io.element.android.features.home.impl.search.history.SearchHistoryResult
 import io.element.android.features.home.impl.search.history.SearchHistoryStore
@@ -25,12 +29,16 @@ import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
 import io.element.android.libraries.matrix.api.MatrixClient
+import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.permalink.PermalinkParser
 import io.element.android.libraries.matrix.api.roomlist.RoomListFilter
 import io.element.android.libraries.matrix.api.roomlist.RoomListFilter.Joined
 import io.element.android.libraries.matrix.api.roomlist.RoomListFilter.NormalizedMatchRoomName
 import io.element.android.libraries.matrix.api.roomlist.RoomListService
 import io.element.android.libraries.matrix.api.search.MessageSearchService
+import io.element.android.libraries.matrix.api.timeline.item.event.NoticeMessageType
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.FakeSdkPendingTask
@@ -41,6 +49,9 @@ import io.element.android.libraries.matrix.test.roomlist.FakeRoomListService
 import io.element.android.libraries.matrix.test.search.FakeMessageSearch
 import io.element.android.libraries.matrix.test.search.FakeMessageSearchService
 import io.element.android.libraries.matrix.test.search.FakeSearchBackfillService
+import io.element.android.libraries.omnia.OmniaGoneRooms
+import io.element.android.libraries.omnia.OmniaMergedChats
+import io.element.android.libraries.omnia.OmniaServerSearch
 import io.element.android.tests.testutils.consumeItemsUntilPredicate
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.test
@@ -223,6 +234,83 @@ class GlobalSearchPresenterTest {
             val results = (successState.results.dataOrNull() as GlobalSearchResults.MessageSearchResults).results
             assertThat(results).hasSize(1)
             assertThat(results.first()).isInstanceOf(MessageSearchListItem.Message::class.java)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - bridge housekeeping is not in the message search results`() = runTest {
+        val messageSearch = FakeMessageSearch()
+        val matrixClient = FakeMatrixClient(
+            searchBackfillService = FakeSearchBackfillService(startSearchBackfillLambda = { Result.success(FakeSdkPendingTask()) }),
+        ).apply {
+            getRoomInfoLambda = { Result.success(aRoomInfo()) }
+        }
+        val presenter = createGlobalSearchPresenter(
+            messageSearchService = FakeMessageSearchService(messageSearch),
+            matrixClient = matrixClient,
+        )
+        presenter.test {
+            val initialState = awaitItem()
+            initialState.eventSink(GlobalSearchEvent.UpdateTarget(GlobalSearchTarget.MESSAGES))
+            initialState.queryState.edit { append("A query") }
+            testScheduler.advanceUntilIdle()
+
+            val connectionUpdate = "State update for +61400000000: CONNECTED"
+            messageSearch.emitResults(
+                persistentListOf(
+                    aMessageSearchResult(),
+                    // Omnia: a bridge's connection update, which the chats and the notifications hide.
+                    aMessageSearchResult(
+                        eventId = EventId("\$eventId2:server.org"),
+                        senderId = UserId("@telegrambot:example.com"),
+                        content = aMessageContent(body = connectionUpdate, messageType = NoticeMessageType(connectionUpdate, null)),
+                    ),
+                )
+            )
+            testScheduler.advanceUntilIdle()
+
+            val successState = consumeItemsUntilPredicate { it.results is AsyncData.Success }.last()
+            val results = (successState.results.dataOrNull() as GlobalSearchResults.MessageSearchResults).results
+            assertThat(results).hasSize(1)
+            assertThat(results.first()).isInstanceOf(MessageSearchListItem.Message::class.java)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - a bridge's problem is in the message search results`() = runTest {
+        val messageSearch = FakeMessageSearch()
+        val matrixClient = FakeMatrixClient(
+            searchBackfillService = FakeSearchBackfillService(startSearchBackfillLambda = { Result.success(FakeSdkPendingTask()) }),
+        ).apply {
+            getRoomInfoLambda = { Result.success(aRoomInfo()) }
+        }
+        val presenter = createGlobalSearchPresenter(
+            messageSearchService = FakeMessageSearchService(messageSearch),
+            matrixClient = matrixClient,
+        )
+        presenter.test {
+            val initialState = awaitItem()
+            initialState.eventSink(GlobalSearchEvent.UpdateTarget(GlobalSearchTarget.MESSAGES))
+            initialState.queryState.edit { append("A query") }
+            testScheduler.advanceUntilIdle()
+
+            // Omnia: a bridge problem the user has to act on stays visible.
+            val problem = "State update for +61400000000: BAD_CREDENTIALS (logged out from phone)"
+            messageSearch.emitResults(
+                persistentListOf(
+                    aMessageSearchResult(
+                        senderId = UserId("@telegrambot:example.com"),
+                        content = aMessageContent(body = problem, messageType = NoticeMessageType(problem, null)),
+                    ),
+                )
+            )
+            testScheduler.advanceUntilIdle()
+
+            val successState = consumeItemsUntilPredicate { it.results is AsyncData.Success }.last()
+            val results = (successState.results.dataOrNull() as GlobalSearchResults.MessageSearchResults).results
+            assertThat(results).hasSize(1)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -472,6 +560,44 @@ class GlobalSearchPresenterTest {
             assertThat(isRunning).isFalse()
         }
     }
+
+    @Test
+    fun `present - message search result from merged secondary room opens merged chat main room`() = runTest {
+        val mainRoomId = RoomId("!main:example.com")
+        val secondaryRoomId = RoomId("!secondary:example.com")
+        val messageSearch = FakeMessageSearch()
+        val matrixClient = FakeMatrixClient(
+            searchBackfillService = FakeSearchBackfillService(startSearchBackfillLambda = { Result.success(FakeSdkPendingTask()) }),
+            getAccountDataLambda = {
+                Result.success("""{"chats":[{"rooms":["${mainRoomId.value}","${secondaryRoomId.value}"]}]}""")
+            },
+        ).apply {
+            getRoomInfoLambda = { roomId -> Result.success(aRoomInfo(id = roomId)) }
+        }
+        val mergedChats = OmniaMergedChats(matrixClient, backgroundScope)
+        runCurrent()
+        val presenter = createGlobalSearchPresenter(
+            messageSearchService = FakeMessageSearchService(messageSearch),
+            matrixClient = matrixClient,
+            omniaMergedChats = mergedChats,
+        )
+        presenter.test {
+            val initialState = awaitItem()
+            initialState.eventSink(GlobalSearchEvent.UpdateTarget(GlobalSearchTarget.MESSAGES))
+            initialState.queryState.edit { append("hello") }
+            testScheduler.advanceUntilIdle()
+
+            messageSearch.emitResults(persistentListOf(aMessageSearchResult(roomId = secondaryRoomId)))
+            testScheduler.advanceUntilIdle()
+
+            val successState = consumeItemsUntilPredicate { it.results is AsyncData.Success }.last()
+            val results = (successState.results.dataOrNull() as GlobalSearchResults.MessageSearchResults).results
+            assertThat(results).hasSize(1)
+            assertThat(results.first().roomId).isEqualTo(secondaryRoomId)
+            assertThat(results.first().openRoomId).isEqualTo(mainRoomId)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }
 
 private fun TestScope.createGlobalSearchPresenter(
@@ -485,6 +611,7 @@ private fun TestScope.createGlobalSearchPresenter(
     matrixClient: MatrixClient =
     FakeMatrixClient(searchBackfillService = FakeSearchBackfillService(startSearchBackfillLambda = { Result.success(FakeSdkPendingTask()) })),
     searchHistoryStore: SearchHistoryStore = FakeSearchHistoryStore(),
+    omniaMergedChats: OmniaMergedChats = anOmniaMergedChats(),
 ): GlobalSearchPresenter {
     return GlobalSearchPresenter(
         roomListSearchDataSourceFactory = object : RoomListSearchDataSource.Factory {
@@ -494,6 +621,11 @@ private fun TestScope.createGlobalSearchPresenter(
                     roomListService = roomListService,
                     coroutineDispatchers = testCoroutineDispatchers(),
                     roomSummaryFactory = aRoomListRoomSummaryFactory(),
+                    omniaHidden = anOmniaHidden(),
+                    omniaChatOverrides = anOmniaChatOverrides(),
+                    omniaFolders = anOmniaFolders(),
+                    omniaMergedChats = omniaMergedChats,
+                    omniaGoneRooms = OmniaGoneRooms.None,
                 )
             }
         },
@@ -506,5 +638,10 @@ private fun TestScope.createGlobalSearchPresenter(
         coroutineDispatchers = testCoroutineDispatchers(),
         matrixClient = matrixClient,
         searchHistoryStore = searchHistoryStore,
+        omniaHidden = anOmniaHidden(),
+        omniaFolders = anOmniaFolders(),
+        omniaMergedChats = omniaMergedChats,
+        omniaChatOverrides = anOmniaChatOverrides(),
+        omniaServerSearch = OmniaServerSearch.None,
     )
 }

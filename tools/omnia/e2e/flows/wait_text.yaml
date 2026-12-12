@@ -1,0 +1,6 @@
+# Waits until ${TEXT} is on screen.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible: ${TEXT}
+    timeout: 30000

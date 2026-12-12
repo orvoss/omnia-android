@@ -33,11 +33,12 @@ class DefaultIndicatorService(
     @Composable
     override fun showRoomListTopBarIndicator(): State<Boolean> {
         val canVerifySession by sessionVerificationService.needsSessionVerification.collectAsState(initial = false)
-        val settingChatBackupIndicator = showSettingChatBackupIndicator()
 
+        // Omnia: no red dot on the user's picture for a missing recovery key: new chats aren't encrypted (the owner's choice),
+        // so it nagged without a reason. Settings' Encryption row still has it (showSettingChatBackupIndicator).
         return remember {
             derivedStateOf {
-                canVerifySession || settingChatBackupIndicator.value
+                canVerifySession
             }
         }
     }

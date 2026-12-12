@@ -22,6 +22,8 @@ import com.google.common.truth.Truth.assertWithMessage
 import io.element.android.features.share.api.ShareIntentData
 import io.element.android.features.share.api.UriToShare
 import io.element.android.libraries.core.mimetype.MimeTypes
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Test
 import org.robolectric.Robolectric
@@ -101,6 +103,22 @@ class DefaultShareIntentHandlerTest : RobolectricTest() {
         }
         val result = createDefaultShareIntentHandler().handleIncomingShareIntent(intent)
         assertThat(result).isEqualTo(ShareIntentData.PlainText("a text"))
+    }
+
+    @Test
+    fun `direct share shortcut id is captured and parsed into session and room`() {
+        val shortcutId = "@alice:example.com-!abc:example.com"
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "hello")
+            putExtra("android.intent.extra.shortcut.ID", shortcutId)
+        }
+        val result = createDefaultShareIntentHandler().handleIncomingShareIntent(intent)
+        assertThat(result).isEqualTo(ShareIntentData.PlainText("hello", shortcutId = shortcutId))
+        assertThat(result?.parseDirectShareTarget()).isEqualTo(
+            SessionId("@alice:example.com") to RoomId("!abc:example.com")
+        )
+        assertThat(ShareIntentData.PlainText("hello", shortcutId = "invalid").parseDirectShareTarget()).isNull()
     }
 
     @Test

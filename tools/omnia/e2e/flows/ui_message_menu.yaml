@@ -1,0 +1,5 @@
+# UI hill climb: in an open chat, long-presses the message matching ${TEXT} to open the message menu.
+appId: ${APP_ID}
+---
+- longPressOn: ${TEXT}
+- waitForAnimationToEnd

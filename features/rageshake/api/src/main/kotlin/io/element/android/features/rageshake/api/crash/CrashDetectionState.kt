@@ -11,5 +11,7 @@ package io.element.android.features.rageshake.api.crash
 data class CrashDetectionState(
     val appName: String,
     val crashDetected: Boolean,
-    val eventSink: (CrashDetectionEvent) -> Unit
+    val eventSink: (CrashDetectionEvent) -> Unit,
+    // Omnia: bug reports are off, so the crash's details are shown to copy instead.
+    val crashInfo: String = "",
 )

@@ -78,6 +78,8 @@ dependencies {
     implementation(projects.libraries.androidutils)
     implementation(projects.libraries.network)
     implementation(projects.libraries.matrix.api)
+    // Omnia
+    implementation(projects.libraries.omnia)
     implementation(projects.libraries.matrixui)
     implementation(projects.libraries.matrixmedia.api)
     implementation(projects.features.networkmonitor.api)

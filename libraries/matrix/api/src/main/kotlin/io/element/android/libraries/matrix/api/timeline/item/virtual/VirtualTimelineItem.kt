@@ -12,8 +12,13 @@ import io.element.android.libraries.matrix.api.timeline.Timeline
 
 sealed interface VirtualTimelineItem {
     data class DayDivider(
-        val timestamp: Long
+        val timestamp: Long,
+        // Omnia: set on the dividers omnia makes (arrangedForOmnia), which show the time too.
+        val omnia: OmniaDivider? = null,
     ) : VirtualTimelineItem
+
+    // Omnia: a new day (date and time) or a gap between messages (time only).
+    enum class OmniaDivider { NewDay, TimeGap }
 
     data object ReadMarker : VirtualTimelineItem
 

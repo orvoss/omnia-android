@@ -11,6 +11,7 @@ package io.element.android.features.home.impl.datasource
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.element.android.features.home.impl.model.RoomListRoomSummary
+import io.element.android.features.home.impl.omnia.OmniaRoomListArranger
 import io.element.android.libraries.androidutils.diff.DiffCacheUpdater
 import io.element.android.libraries.androidutils.diff.MutableListDiffCache
 import io.element.android.libraries.androidutils.system.DateTimeObserver
@@ -26,7 +27,6 @@ import io.element.android.libraries.matrix.api.roomlist.RoomSummary
 import io.element.android.libraries.matrix.api.roomlist.updateVisibleRange
 import io.element.android.services.analytics.api.AnalyticsService
 import kotlinx.collections.immutable.ImmutableList
-import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -60,6 +60,8 @@ class RoomListDataSource(
     private val sessionCoroutineScope: CoroutineScope,
     private val dateTimeObserver: DateTimeObserver,
     private val analyticsService: AnalyticsService,
+    // Omnia: arranges the list (merged chats, folders, archive, networks, order, room window).
+    val omnia: OmniaRoomListArranger,
 ) {
     init {
         observeNotificationSettings()
@@ -67,7 +69,9 @@ class RoomListDataSource(
     }
 
     private val roomList = roomListService.createRoomList(
-        pageSize = PAGE_SIZE,
+        // Omnia: no SDK paging, so sorting and filtering by network see every room loaded; in the inbox, the arranger's
+        // room window loads the newest a page at a time instead of every room.
+        pageSize = Int.MAX_VALUE,
         source = RoomList.Source.All,
         coroutineScope = sessionCoroutineScope
     )
@@ -83,9 +87,14 @@ class RoomListDataSource(
 
     val loadingState = roomList.loadingState
 
+    // Omnia
+    init {
+        omnia.attach(roomList, rearrange = { lock.withLock { _roomSummariesFlow.emit(omnia.rearranged()) } }, rebuildAll = ::rebuildAllRoomSummaries)
+    }
+
     fun launchIn(coroutineScope: CoroutineScope): Job {
-        return roomList
-            .summaries
+        // Omnia: spaced, as each update re-arranges every room.
+        return omnia.spaced(roomList.summaries)
             .onEach { roomSummaries ->
                 replaceWith(roomSummaries)
             }
@@ -93,7 +102,8 @@ class RoomListDataSource(
     }
 
     suspend fun updateFilter(filter: RoomListFilter) {
-        roomList.updateFilter(filter)
+        // Omnia: combined with the room window.
+        omnia.updateFilter(filter)
     }
 
     suspend fun updateVisibleRange(visibleRange: IntRange) = coroutineScope {
@@ -103,6 +113,7 @@ class RoomListDataSource(
         launch {
             subscribeToVisibleRoomsIfNeeded(visibleRange)
         }
+        omnia.onVisibleRange(visibleRange)
     }
 
     private var currentSubscribeToVisibleRoomsJob: Job? = null
@@ -117,9 +128,8 @@ class RoomListDataSource(
             // Use extended range to 'prefetch' the next rooms info
             val midExtendedRangeSize = EXTENDED_VISIBILITY_RANGE_SIZE / 2
             val extendedRange = range.first until range.last + midExtendedRangeSize
-            val roomIds = extendedRange.mapNotNull { index ->
-                currentRoomList.getOrNull(index)?.roomId
-            }
+            // Omnia: with merged chats' other rooms and the pinned chats.
+            val roomIds = omnia.roomsToSubscribe(extendedRange.mapNotNull { index -> currentRoomList.getOrNull(index) })
             roomListService.subscribeToVisibleRooms(roomIds)
         }
     }
@@ -197,9 +207,9 @@ class RoomListDataSource(
             )
 
             // Remove duplicates before emitting the new values
-            _roomSummariesFlow.emit(roomListRoomSummaries.distinctBy { it.roomId }.toImmutableList())
+            _roomSummariesFlow.emit(omnia.arrange(roomListRoomSummaries.distinctBy { it.roomId }))
         } else {
-            _roomSummariesFlow.emit(roomListRoomSummaries.toImmutableList())
+            _roomSummariesFlow.emit(omnia.arrange(roomListRoomSummaries))
         }
     }
 

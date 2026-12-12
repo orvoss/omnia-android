@@ -158,6 +158,9 @@ interface BaseRoom : Closeable {
      */
     suspend fun setIsFavorite(isFavorite: Boolean): Result<Unit>
 
+    // Omnia: low priority chats sort to the bottom of the chat list (the m.lowpriority tag).
+    suspend fun setIsLowPriority(isLowPriority: Boolean): Result<Unit>
+
     /**
      * Mark the room as read by trying to attach an unthreaded read receipt to the latest room event.
      *

@@ -47,6 +47,13 @@ import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.permalink.PermalinkData
 import io.element.android.libraries.matrix.api.room.JoinedRoom
+import io.element.android.libraries.omnia.OmniaChatOverrides
+import io.element.android.libraries.omnia.OmniaMergedChats
+import io.element.android.libraries.omnia.OmniaRoomIndex
+import io.element.android.libraries.omnia.OmniaTranslations
+import io.element.android.libraries.omnia.mergedRoom
+import io.element.android.libraries.omnia.omniaOverriddenRoom
+import io.element.android.libraries.omnia.omniaTranslatingRoom
 import io.element.android.services.analytics.api.AnalyticsLongRunningTransaction.LoadJoinedRoomFlow
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analytics.api.finishLongRunningTransaction
@@ -73,6 +80,11 @@ class JoinedRoomLoadedFlowNode(
     private val activeRoomsHolder: ActiveRoomsHolder,
     private val analyticsService: AnalyticsService,
     roomGraphFactory: RoomGraphFactory,
+    // Omnia
+    omniaMergedChats: OmniaMergedChats,
+    omniaRoomIndex: OmniaRoomIndex,
+    omniaTranslations: OmniaTranslations,
+    omniaChatOverrides: OmniaChatOverrides,
 ) : BaseFlowNode<JoinedRoomLoadedFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = initialElement(plugins),
@@ -96,7 +108,15 @@ class JoinedRoomLoadedFlowNode(
 
     private val inputs: Inputs = inputs()
     private val callback: Callback = callback()
-    override val graph = roomGraphFactory.create(inputs.room)
+
+    // Omnia: a merged chat's room shows (and sends to) all of the chat's rooms, messages can be translated before
+    // sending, a file's caption is sent as its own message, and the chat shows the name and photo the owner gave it.
+    override val graph = roomGraphFactory.create(
+        omniaOverriddenRoom(
+            omniaTranslatingRoom(omniaMergedChats.mergedRoom(inputs.room, matrixClient, omniaRoomIndex), omniaTranslations),
+            omniaChatOverrides,
+        )
+    )
 
     private val sendMessageWatcher = (graph as? TimelineBindings)?.analyticsSendMessageWatcher
 

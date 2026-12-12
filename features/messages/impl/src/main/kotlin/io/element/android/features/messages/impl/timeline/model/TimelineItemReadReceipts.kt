@@ -8,11 +8,14 @@
 
 package io.element.android.features.messages.impl.timeline.model
 
+import io.element.android.features.messages.impl.omnia.OmniaDelivery
 import io.element.android.libraries.matrix.api.core.UserId
 import kotlinx.collections.immutable.ImmutableList
 
 data class TimelineItemReadReceipts(
     val receipts: ImmutableList<ReadReceiptData>,
+    // Omnia: whether the bridge handed this (own) message to its network.
+    val omniaDelivery: OmniaDelivery? = null,
 )
 
 data class ReadReceiptData(

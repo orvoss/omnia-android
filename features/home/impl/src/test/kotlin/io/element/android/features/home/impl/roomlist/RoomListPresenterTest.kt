@@ -19,6 +19,33 @@ import io.element.android.features.home.impl.datasource.aRoomListRoomSummaryFact
 import io.element.android.features.home.impl.filters.RoomListFiltersState
 import io.element.android.features.home.impl.filters.aRoomListFiltersState
 import io.element.android.features.home.impl.model.createRoomListRoomSummary
+import io.element.android.features.home.impl.omnia.FakeOmniaMergeSkips
+import io.element.android.features.home.impl.omnia.InMemoryOmniaMessageTimes
+import io.element.android.features.home.impl.omnia.NoOmniaTranslations
+import io.element.android.features.home.impl.omnia.OmniaAccountsPresenter
+import io.element.android.features.home.impl.omnia.OmniaChatListTyping
+import io.element.android.features.home.impl.omnia.OmniaChatSelectionEvent
+import io.element.android.features.home.impl.omnia.OmniaChatSelectionPresenter
+import io.element.android.features.home.impl.omnia.OmniaChatsSentIn
+import io.element.android.features.home.impl.omnia.OmniaContactPresenter
+import io.element.android.features.home.impl.omnia.OmniaFoldersPresenter
+import io.element.android.features.home.impl.omnia.OmniaLiveSync
+import io.element.android.features.home.impl.omnia.OmniaMergePresenter
+import io.element.android.features.home.impl.omnia.OmniaMergeReviewPresenter
+import io.element.android.features.home.impl.omnia.OmniaRoomListArranger
+import io.element.android.features.home.impl.omnia.OmniaRoomListFilter
+import io.element.android.features.home.impl.omnia.OmniaSeenStories
+import io.element.android.features.home.impl.omnia.OmniaStoriesPresenter
+import io.element.android.features.home.impl.omnia.anOmniaArchive
+import io.element.android.features.home.impl.omnia.anOmniaChatOverrides
+import io.element.android.features.home.impl.omnia.anOmniaContacts
+import io.element.android.features.home.impl.omnia.anOmniaFolders
+import io.element.android.features.home.impl.omnia.anOmniaHidden
+import io.element.android.features.home.impl.omnia.anOmniaMergedChats
+import io.element.android.features.home.impl.omnia.anOmniaMutedUntil
+import io.element.android.features.home.impl.omnia.anOmniaNetworkNotifications
+import io.element.android.features.home.impl.omnia.anOmniaReminders
+import io.element.android.features.home.impl.omnia.anOmniaServiceStatus
 import io.element.android.features.home.impl.search.RoomListSearchEvent
 import io.element.android.features.home.impl.search.RoomListSearchState
 import io.element.android.features.home.impl.search.aGlobalSearchState
@@ -68,6 +95,26 @@ import io.element.android.libraries.matrix.test.roomlist.FakeDynamicRoomList
 import io.element.android.libraries.matrix.test.roomlist.FakeRoomListService
 import io.element.android.libraries.matrix.test.sync.FakeSyncService
 import io.element.android.libraries.matrix.test.verification.FakeSessionVerificationService
+import io.element.android.libraries.omnia.NoOmniaMessageScheduler
+import io.element.android.libraries.omnia.NoOmniaThemeMoveOver
+import io.element.android.libraries.omnia.OmniaAppearanceSync
+import io.element.android.libraries.omnia.OmniaBottomBarLayout
+import io.element.android.libraries.omnia.OmniaBridgeLogins
+import io.element.android.libraries.omnia.OmniaChatFeaturesProvider
+import io.element.android.libraries.omnia.OmniaChatThemes
+import io.element.android.libraries.omnia.OmniaEncryptedReactionWatcher
+import io.element.android.libraries.omnia.OmniaGoneRooms
+import io.element.android.libraries.omnia.OmniaMuteDuration
+import io.element.android.libraries.omnia.OmniaMutedUntil
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.omnia.OmniaNoteToSelf
+import io.element.android.libraries.omnia.OmniaPlaybackSettings
+import io.element.android.libraries.omnia.OmniaReactionFavouritesProvider
+import io.element.android.libraries.omnia.OmniaRelayReceiver
+import io.element.android.libraries.omnia.OmniaReportedAds
+import io.element.android.libraries.omnia.OmniaRoomIndex
+import io.element.android.libraries.omnia.OmniaSyncedThemes
+import io.element.android.libraries.omnia.OmniaTelegramExtras
 import io.element.android.libraries.preferences.api.store.SessionPreferencesStore
 import io.element.android.libraries.preferences.test.InMemorySessionPreferencesStore
 import io.element.android.libraries.push.api.battery.aBatteryOptimizationState
@@ -79,6 +126,7 @@ import io.element.android.libraries.sessionstorage.test.aSessionData
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analytics.test.FakeAnalyticsService
 import io.element.android.services.analytics.test.watchers.FakeAnalyticsColdStartWatcher
+import io.element.android.services.appnavstate.test.FakeAppForegroundStateService
 import io.element.android.tests.testutils.EventsRecorder
 import io.element.android.tests.testutils.WarmUpRule
 import io.element.android.tests.testutils.consumeItemsUntilPredicate
@@ -92,6 +140,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -134,9 +183,36 @@ class RoomListPresenterTest {
                     numberOfUnreadMentions = 1,
                     numberOfUnreadMessages = 2,
                     timestamp = "0 TimeOrDate true",
-                )
+                    // Omnia: the summary also keeps the latest event's timestamp, for sorting, and the fake room
+                    // (two members) counts as a person, for the People list.
+                ).copy(latestEventTimestamp = 0L, omniaIsPerson = true)
             )
             assertThat(withRoomsState.contentAsRooms().seenRoomInvites).containsExactly(A_ROOM_ID, A_ROOM_ID_2, A_ROOM_ID_3)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - select a chat from the list, then move the selection to a folder`() = runTest {
+        val roomList = FakeDynamicRoomList()
+        val roomListService = FakeRoomListService(createRoomListLambda = { roomList })
+        val presenter = createRoomListPresenter(client = FakeMatrixClient(roomListService = roomListService))
+        presenter.test {
+            consumeItemsUntilPredicate { state -> state.contentState is RoomListContentState.Skeleton }
+            roomList.loadingState.emit(RoomList.LoadingState.Loaded(1))
+            roomList.summaries.emit(listOf(aRoomSummary()))
+            val loaded = consumeItemsUntilPredicate { state ->
+                state.contentState is RoomListContentState.Rooms && state.contentAsRooms().summaries.isNotEmpty()
+            }.last()
+            assertThat(loaded.omniaSelection.isActive).isFalse()
+            // "Select" in the chat's menu.
+            loaded.eventSink(RoomListEvent.OmniaSelectChat(A_ROOM_ID))
+            val selecting = consumeItemsUntilPredicate { it.omniaSelection.isActive }.last()
+            assertThat(selecting.omniaSelection.selected).containsExactly(A_ROOM_ID)
+            // The folder picker opens for the selection, which ends.
+            selecting.omniaSelection.eventSink(OmniaChatSelectionEvent.MoveToFolder)
+            val picking = consumeItemsUntilPredicate { it.omniaFoldersState.picker != null && !it.omniaSelection.isActive }.last()
+            assertThat(picking.omniaFoldersState.picker?.all).containsExactly(A_ROOM_ID)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -258,6 +334,77 @@ class RoomListPresenterTest {
                         )
                     )
             }
+        }
+    }
+
+    @Test
+    fun `present - muting a chat mutes it and stores when the mute ends, unmuting restores it`() = runTest {
+        val notificationSettings = FakeNotificationSettingsService()
+        val stored = MutableStateFlow<String?>(null)
+        val scheduled = mutableListOf<Map<RoomId, Long>>()
+        val client = FakeMatrixClient(notificationSettingsService = notificationSettings)
+        val presenter = createRoomListPresenter(
+            client = client,
+            omniaMutedUntil = anOmniaMutedUntil(notificationSettings, scheduled, stored),
+        )
+        presenter.test {
+            val initialState = awaitItem()
+            val before = System.currentTimeMillis()
+            initialState.eventSink(RoomListEvent.MuteChat(A_ROOM_ID, OmniaMuteDuration.OneHour))
+            advanceUntilIdle()
+            assertThat(notificationSettings.getRoomNotificationSettings(A_ROOM_ID, isEncrypted = false, isOneToOne = false).getOrThrow().mode)
+                .isEqualTo(RoomNotificationMode.MUTE)
+            assertThat(stored.value).contains(A_ROOM_ID.value)
+            assertThat(scheduled.last().getValue(A_ROOM_ID)).isAtLeast(before + 60 * 60 * 1000L)
+
+            initialState.eventSink(RoomListEvent.UnmuteChat(A_ROOM_ID))
+            advanceUntilIdle()
+            assertThat(notificationSettings.getRoomNotificationSettings(A_ROOM_ID, isEncrypted = false, isOneToOne = false).getOrThrow().isDefault)
+                .isTrue()
+            assertThat(stored.value).doesNotContain(A_ROOM_ID.value)
+            assertThat(scheduled.last()).isEmpty()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - muting always lists no end`() = runTest {
+        val notificationSettings = FakeNotificationSettingsService()
+        val stored = MutableStateFlow<String?>(null)
+        val presenter = createRoomListPresenter(
+            client = FakeMatrixClient(notificationSettingsService = notificationSettings),
+            omniaMutedUntil = anOmniaMutedUntil(notificationSettings, stored = stored),
+        )
+        presenter.test {
+            val initialState = awaitItem()
+            initialState.eventSink(RoomListEvent.MuteChat(A_ROOM_ID, OmniaMuteDuration.Always))
+            advanceUntilIdle()
+            assertThat(notificationSettings.getRoomNotificationSettings(A_ROOM_ID, isEncrypted = false, isOneToOne = false).getOrThrow().mode)
+                .isEqualTo(RoomNotificationMode.MUTE)
+            assertThat(stored.value).doesNotContain(A_ROOM_ID.value)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - the context menu knows a muted bridged chat`() = runTest {
+        val room = FakeBaseRoom()
+        val client = FakeMatrixClient().apply {
+            givenGetRoomResult(A_ROOM_ID, room)
+        }
+        val presenter = createRoomListPresenter(client = client)
+        presenter.test {
+            val initialState = awaitItem()
+            skipItems(1)
+            val summary = createRoomListRoomSummary(userDefinedNotificationMode = RoomNotificationMode.MUTE).copy(network = OmniaNetwork.Telegram)
+            initialState.eventSink(RoomListEvent.ShowContextMenu(summary))
+            awaitItem().also { state ->
+                val menu = state.contextMenu as RoomListState.ContextMenu.Shown
+                assertThat(menu.isMuted).isTrue()
+                assertThat(menu.isBridged).isTrue()
+                assertThat(menu.mutedUntil).isNull()
+            }
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -635,17 +782,18 @@ class RoomListPresenterTest {
         )
         presenter.test {
             assertThat(announcementService.announcementsToShowFlow().first()).isEmpty()
-            skipItems(2) // Skip initial state and intermediate event for loading the value of the feature flags
-            val state = awaitItem()
+            // Omnia: wait for the room list, which takes a state more with Omnia's chat list.
+            val state = consumeItemsUntilPredicate { it.contentState is RoomListContentState.Rooms }.last()
             assertThat(state.contentAsRooms().showNewNotificationSoundBanner).isFalse()
             announcementService.emitAnnouncementsToShow(listOf(Announcement.NewNotificationSound))
-            assertThat(awaitItem().contentAsRooms().showNewNotificationSoundBanner).isTrue()
+            consumeItemsUntilPredicate { it.contentAsRooms().showNewNotificationSoundBanner }
             state.eventSink(RoomListEvent.DismissNewNotificationSoundBanner)
             onAnnouncementDismissedResult.assertions().isCalledOnce()
                 .with(value(Announcement.NewNotificationSound))
             // Simulate service updating the value
             announcementService.emitAnnouncementsToShow(emptyList())
-            assertThat(awaitItem().contentAsRooms().showNewNotificationSoundBanner).isFalse()
+            consumeItemsUntilPredicate { !it.contentAsRooms().showNewNotificationSoundBanner }
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -676,18 +824,19 @@ class RoomListPresenterTest {
             sessionStore = sessionStore,
         )
         presenter.test {
-            skipItems(2) // Skip initial state and intermediate event for loading the value of the feature flags
-            val state = awaitItem()
+            // Omnia: wait for the room list, which takes a state more with Omnia's chat list.
+            val state = consumeItemsUntilPredicate { it.contentState is RoomListContentState.Rooms }.last()
             // Only one account, the banner is not displayed
             assertThat(state.contentAsRooms().showSwipeAvatarBanner).isFalse()
             sessionStore.addSession(aSessionData(sessionId = A_SESSION_ID_2.value))
-            assertThat(awaitItem().contentAsRooms().showSwipeAvatarBanner).isTrue()
+            consumeItemsUntilPredicate { it.contentAsRooms().showSwipeAvatarBanner }
             state.eventSink(RoomListEvent.DismissSwipeAvatarBanner)
             onAnnouncementDismissedResult.assertions().isCalledOnce()
                 .with(value(Announcement.SwipeAvatarToSwitchAccount))
             // Simulate service updating the value
             announcementService.emitAnnouncementsToShow(emptyList())
-            assertThat(awaitItem().contentAsRooms().showSwipeAvatarBanner).isFalse()
+            consumeItemsUntilPredicate { !it.contentAsRooms().showSwipeAvatarBanner }
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -771,10 +920,16 @@ class RoomListPresenterTest {
         featureFlagService: FeatureFlagService = FakeFeatureFlagService(),
         markRoomAsRead: MarkRoomAsRead? = null,
         sessionStore: SessionStore = InMemorySessionStore(),
-    ) = RoomListPresenter(
-        client = client,
-        leaveRoomPresenter = { leaveRoomState },
-        roomListDataSource = RoomListDataSource(
+        omniaMutedUntil: OmniaMutedUntil? = null,
+    ): RoomListPresenter {
+        val omniaMergedChats = anOmniaMergedChats()
+        val omniaFolders = anOmniaFolders()
+        val omniaHidden = anOmniaHidden()
+        val omniaChatOverrides = anOmniaChatOverrides()
+        val omniaReminders = anOmniaReminders()
+        val omniaMutedUntil = omniaMutedUntil ?: anOmniaMutedUntil(client.notificationSettingsService)
+        val omniaFilter = OmniaRoomListFilter()
+        val roomListDataSource = RoomListDataSource(
             roomListService = client.roomListService,
             roomListRoomSummaryFactory = aRoomListRoomSummaryFactory(
                 dateFormatter = dateFormatter,
@@ -785,24 +940,113 @@ class RoomListPresenterTest {
             sessionCoroutineScope = backgroundScope,
             dateTimeObserver = FakeDateTimeObserver(),
             analyticsService = FakeAnalyticsService(),
-        ),
-        searchPresenter = searchPresenter,
-        globalSearchPresenter = { aGlobalSearchState() },
-        filtersPresenter = filtersPresenter,
-        spaceFiltersPresenter = spaceFiltersPresenter,
-        analyticsService = analyticsService,
-        acceptDeclineInvitePresenter = acceptDeclineInvitePresenter,
-        fullScreenIntentPermissionsPresenter = { aFullScreenIntentPermissionsState() },
-        batteryOptimizationPresenter = { aBatteryOptimizationState() },
-        markRoomAsRead = markRoomAsRead ?: createTestMarkRoomAsRead(
+            omnia = OmniaRoomListArranger(
+                roomListService = client.roomListService,
+                coroutineDispatchers = testCoroutineDispatchers(),
+                sessionCoroutineScope = backgroundScope,
+                omniaFilter = omniaFilter,
+                omniaArchive = anOmniaArchive(),
+                omniaMergedChats = omniaMergedChats,
+                omniaFolders = omniaFolders,
+                omniaHidden = omniaHidden,
+                omniaContacts = anOmniaContacts(),
+                omniaChatOverrides = omniaChatOverrides,
+                omniaReminders = omniaReminders,
+                omniaTranslations = NoOmniaTranslations,
+                omniaMessageTimes = InMemoryOmniaMessageTimes(),
+                omniaMessageScheduler = NoOmniaMessageScheduler,
+                omniaRoomIndex = OmniaRoomIndex.None,
+                omniaGoneRooms = OmniaGoneRooms.None,
+                omniaTelegramExtras = OmniaTelegramExtras.None,
+                omniaChatsSentIn = OmniaChatsSentIn.None,
+                omniaTyping = OmniaChatListTyping.None,
+            ),
+        )
+        return RoomListPresenter(
             client = client,
-            notificationCleaner = notificationCleaner,
-            sessionPreferencesStore = sessionPreferencesStore,
-        ),
-        seenInvitesStore = seenInvitesStore,
-        announcementService = announcementService,
-        coldStartWatcher = FakeAnalyticsColdStartWatcher(),
-        featureFlagService = featureFlagService,
-        sessionStore = sessionStore,
-    )
+            leaveRoomPresenter = { leaveRoomState },
+            roomListDataSource = roomListDataSource,
+            searchPresenter = searchPresenter,
+            globalSearchPresenter = { aGlobalSearchState() },
+            filtersPresenter = filtersPresenter,
+            spaceFiltersPresenter = spaceFiltersPresenter,
+            analyticsService = analyticsService,
+            acceptDeclineInvitePresenter = acceptDeclineInvitePresenter,
+            fullScreenIntentPermissionsPresenter = { aFullScreenIntentPermissionsState() },
+            batteryOptimizationPresenter = { aBatteryOptimizationState() },
+            markRoomAsRead = markRoomAsRead ?: createTestMarkRoomAsRead(
+                client = client,
+                notificationCleaner = notificationCleaner,
+                sessionPreferencesStore = sessionPreferencesStore,
+            ),
+            seenInvitesStore = seenInvitesStore,
+            announcementService = announcementService,
+            coldStartWatcher = FakeAnalyticsColdStartWatcher(),
+            featureFlagService = featureFlagService,
+            sessionStore = sessionStore,
+            omniaArchive = anOmniaArchive(),
+            omniaMergedChats = omniaMergedChats,
+            omniaMergePresenter = OmniaMergePresenter(
+                roomListDataSource,
+                omniaMergedChats,
+                omniaChatOverrides,
+                OmniaMergeReviewPresenter(roomListDataSource, omniaMergedChats, omniaChatOverrides, omniaHidden, FakeOmniaMergeSkips()),
+            ),
+            omniaFolders = omniaFolders,
+            omniaFoldersPresenter = OmniaFoldersPresenter(omniaFolders, omniaFilter, omniaMergedChats, omniaHidden, client.notificationSettingsService),
+            omniaHidden = omniaHidden,
+            omniaChatOverrides = omniaChatOverrides,
+            omniaReminders = omniaReminders,
+            omniaMutedUntil = omniaMutedUntil,
+            omniaAccountsPresenter = OmniaAccountsPresenter(
+                client,
+                roomListDataSource,
+                anOmniaNetworkNotifications(),
+                anOmniaServiceStatus(),
+                OmniaBridgeLogins.None,
+            ),
+            omniaServiceStatus = anOmniaServiceStatus(),
+            omniaLiveSync = OmniaLiveSync(
+                anOmniaArchive(),
+                omniaFolders,
+                omniaHidden,
+                anOmniaContacts(),
+                omniaChatOverrides,
+                OmniaChatThemes(client, backgroundScope),
+                OmniaSyncedThemes(client, NoOmniaThemeMoveOver, backgroundScope),
+                omniaMergedChats,
+                omniaReminders,
+                omniaMutedUntil,
+                OmniaNoteToSelf(client),
+                anOmniaNetworkNotifications(),
+                anOmniaServiceStatus(),
+                object : OmniaAppearanceSync {
+                    override suspend fun refresh() = Unit
+                },
+                OmniaChatFeaturesProvider.None,
+                OmniaReactionFavouritesProvider.None,
+                OmniaRoomIndex.None,
+                OmniaReportedAds(client, backgroundScope),
+                NoOmniaMessageScheduler,
+                OmniaTelegramExtras.None,
+                OmniaBottomBarLayout(client),
+                OmniaPlaybackSettings.None,
+                OmniaRelayReceiver.None,
+                OmniaEncryptedReactionWatcher.None,
+                client,
+                FakeAppForegroundStateService(),
+                backgroundScope,
+                testCoroutineDispatchers(),
+            ),
+            omniaChatSelectionPresenter = OmniaChatSelectionPresenter(),
+            omniaContactPresenter = OmniaContactPresenter(anOmniaContacts(), omniaMergedChats),
+            omniaStoriesPresenter = OmniaStoriesPresenter(
+                client = client,
+                roomListDataSource = roomListDataSource,
+                omniaFilter = omniaFilter,
+                seenStore = OmniaSeenStories.InMemory(),
+                dispatchers = testCoroutineDispatchers(),
+            ),
+        )
+    }
 }

@@ -26,6 +26,10 @@ import org.matrix.rustcomponents.sdk.RoomInfo
 import org.matrix.rustcomponents.sdk.RoomInfoListener
 import org.matrix.rustcomponents.sdk.RoomMembersIterator
 import org.matrix.rustcomponents.sdk.TaskHandle
+import org.matrix.rustcomponents.sdk.ThreadListService
+import org.matrix.rustcomponents.sdk.Timeline
+import org.matrix.rustcomponents.sdk.TimelineConfiguration
+import org.matrix.rustcomponents.sdk.TypingNotificationsListener
 import uniffi.matrix_sdk.RoomMemberRole
 
 @OptIn(DelicateCoroutinesApi::class)
@@ -38,9 +42,32 @@ class FakeFfiRoom(
     private val suggestedRoleForUserLambda: (String) -> RoomMemberRole = { lambdaError() },
     private val roomInfo: RoomInfo = aRustRoomInfo(id = roomId.value),
     private val testScope: CoroutineScope = GlobalScope,
+    private val timelineWithConfigurationLambda: suspend (TimelineConfiguration) -> Timeline = { FakeFfiTimeline() },
+    private val threadListServiceLambda: () -> ThreadListService = { FakeFfiThreadListService() },
+    private val subscribeToTypingNotificationsLambda: (TypingNotificationsListener) -> TaskHandle = { FakeFfiTaskHandle() },
+    private val memberDisplayNameLambda: (String) -> String? = { null },
 ) : Room(NoHandle) {
+    var closeCount: Int = 0
+        private set
+
     override fun id(): String {
         return roomId.value
+    }
+
+    override suspend fun timelineWithConfiguration(configuration: TimelineConfiguration): Timeline {
+        return timelineWithConfigurationLambda(configuration)
+    }
+
+    override fun threadListService(): ThreadListService {
+        return threadListServiceLambda()
+    }
+
+    override fun subscribeToTypingNotifications(listener: TypingNotificationsListener): TaskHandle {
+        return subscribeToTypingNotificationsLambda(listener)
+    }
+
+    override suspend fun memberDisplayName(userId: String): String? {
+        return memberDisplayNameLambda(userId)
     }
 
     override suspend fun membersFetchingGlobalProfiles(): RoomMembersIterator {
@@ -82,6 +109,10 @@ class FakeFfiRoom(
     }
 
     override fun close() {
-        // No-op
+        closeCount++
+    }
+
+    override fun destroy() {
+        close()
     }
 }

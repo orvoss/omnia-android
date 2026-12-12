@@ -1,0 +1,4 @@
+# Sends the app to the background, so its chats notify.
+appId: ${APP_ID}
+---
+- pressKey: Home

@@ -53,6 +53,7 @@ import io.element.android.features.messages.impl.attachments.preview.imageeditor
 import io.element.android.features.messages.impl.attachments.video.MediaOptimizationSelectorEvent
 import io.element.android.features.messages.impl.attachments.video.MediaOptimizationSelectorState
 import io.element.android.features.messages.impl.attachments.video.VideoUploadEstimation
+import io.element.android.features.messages.impl.omnia.OmniaFileProblemDialog
 import io.element.android.libraries.core.bool.orFalse
 import io.element.android.libraries.core.mimetype.MimeTypes.isMimeTypeVideo
 import io.element.android.libraries.designsystem.components.ProgressDialog
@@ -368,6 +369,11 @@ private fun AttachmentPreviewContent(
                     onDismiss = { state.eventSink(AttachmentsPreviewEvent.CancelAndDismiss) },
                 )
             }
+        }
+
+        // Omnia: the chat's network won't take one of the files.
+        state.omniaFileProblem?.let { problem ->
+            OmniaFileProblemDialog(problem, onDismiss = { state.eventSink(AttachmentsPreviewEvent.CancelAndDismiss) })
         }
 
         AttachmentsPreviewBottomActions(

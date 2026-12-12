@@ -21,6 +21,7 @@ import io.element.android.features.messages.impl.timeline.model.TimelineItemGrou
 import io.element.android.features.messages.impl.timeline.model.TimelineItemReactions
 import io.element.android.features.messages.impl.timeline.model.TimelineItemReadReceipts
 import io.element.android.features.messages.impl.timeline.model.TimelineItemThreadInfo
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRedactedContent
 import io.element.android.features.messages.impl.utils.messagesummary.MessageSummaryFormatter
 import io.element.android.libraries.core.bool.orTrue
 import io.element.android.libraries.dateformatter.api.DateFormatter
@@ -31,9 +32,12 @@ import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.permalink.PermalinkParser
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.item.EventThreadInfo
+import io.element.android.libraries.matrix.api.timeline.item.event.RedactedContent
 import io.element.android.libraries.matrix.api.timeline.item.event.getAvatarUrl
 import io.element.android.libraries.matrix.api.timeline.item.event.getDisambiguatedDisplayName
 import io.element.android.libraries.matrix.ui.messages.reply.map
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.omnia.omniaMessageShieldProvider
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 
@@ -100,6 +104,7 @@ class TimelineItemEventFactory(
             null -> null
         }
 
+        val content = contentFactory.create(currentTimelineItem.event)
         return TimelineItem.Event(
             id = currentTimelineItem.uniqueId,
             eventId = currentTimelineItem.eventId,
@@ -107,7 +112,7 @@ class TimelineItemEventFactory(
             senderId = currentSender,
             senderProfile = senderProfile,
             senderAvatar = senderAvatarData,
-            content = contentFactory.create(currentTimelineItem.event),
+            content = content,
             isMine = currentTimelineItem.event.isOwn,
             isEditable = currentTimelineItem.event.isEditable,
             canBeRepliedTo = currentTimelineItem.event.canBeRepliedTo,
@@ -124,10 +129,13 @@ class TimelineItemEventFactory(
             threadInfo = mappedThreadInfo,
             origin = currentTimelineItem.event.origin,
             timelineItemDebugInfoProvider = currentTimelineItem.event.timelineItemDebugInfoProvider,
-            messageShieldProvider = currentTimelineItem.event.messageShieldProvider,
+            // Omnia: no "not encrypted" warning on imported history.
+            messageShieldProvider = currentTimelineItem.event.omniaMessageShieldProvider(),
             sendHandleProvider = currentTimelineItem.event.sendHandleProvider,
             forwarder = currentTimelineItem.event.forwarder,
             forwarderProfile = currentTimelineItem.event.forwarderProfile,
+            // Omnia: deleted, but shown from the phone's copy (OmniaKeptMessages).
+            omniaDeleted = currentTimelineItem.event.content is RedactedContent && content !is TimelineItemRedactedContent,
         )
     }
 
@@ -176,6 +184,8 @@ class TimelineItemEventFactory(
         }
         return TimelineItemReadReceipts(
             receipts = event.receipts
+                // Omnia: a bridge bot's receipt only means the message was handed to the network, not that anyone read it.
+                .filterNot { OmniaNetwork.isBridgeBot(it.userId) }
                 .map { receipt ->
                     ReadReceiptData(
                         userId = receipt.userId,

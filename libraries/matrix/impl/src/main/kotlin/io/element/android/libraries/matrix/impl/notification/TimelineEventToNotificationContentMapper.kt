@@ -25,13 +25,18 @@ import org.matrix.rustcomponents.sdk.RtcCallIntent as SdkRtcCallIntent
 import org.matrix.rustcomponents.sdk.RtcNotificationType as SdkRtcNotificationType
 
 class TimelineEventToNotificationContentMapper {
-    fun map(timelineEvent: TimelineEvent): Result<NotificationContent> {
+    fun map(timelineEvent: TimelineEvent): Result<NotificationContent> =
+        mapWithSender(timelineEvent).map { it.second }
+
+    // Omnia: also exposes the event's sender for encrypted-room reaction notifications.
+    fun mapWithSender(timelineEvent: TimelineEvent): Result<Pair<UserId, NotificationContent>> {
         return runCatchingExceptions {
             timelineEvent.use {
                 val senderId = UserId(timelineEvent.senderId())
-                timelineEvent.content().use { eventContent ->
+                val content = timelineEvent.content().use { eventContent ->
                     eventContent.toContent(senderId = senderId)
                 }
+                senderId to content
             }
         }
     }

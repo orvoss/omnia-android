@@ -299,7 +299,8 @@ private fun Preferences.readHomeserverHistory(): List<String> {
 
 private fun BuildMeta.defaultLogLevel(): LogLevel {
     return when (buildType) {
-        BuildType.DEBUG -> LogLevel.TRACE
+        // Omnia: debug builds are what Omnia ships, and logging everything the Rust SDK does slows the app down.
+        BuildType.DEBUG -> LogLevel.INFO
         BuildType.NIGHTLY -> LogLevel.DEBUG
         BuildType.RELEASE -> LogLevel.INFO
     }

@@ -120,6 +120,8 @@ sealed interface TimelineItem {
         val forwarder: UserId?,
         /** If [forwarder] is set, the profile of the forwarding user, if it was cached at the time the `EventTimelineItem` was created. */
         val forwarderProfile: ProfileDetails?,
+        /** Omnia: deleted by its sender; [content] is the copy kept on the phone (OmniaKeptMessages). */
+        val omniaDeleted: Boolean = false,
     ) : TimelineItem {
         val showSenderInformation = groupPosition.isNew() && !isMine
 

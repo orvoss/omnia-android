@@ -17,13 +17,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.features.messages.impl.omnia.LocalOmniaTranslations
+import io.element.android.features.messages.impl.omnia.OmniaTranslatedText
+import io.element.android.features.messages.impl.omnia.OmniaTranslatingText
+import io.element.android.features.messages.impl.omnia.omniaLinksIn
 import io.element.android.features.messages.impl.timeline.LocalTimelineEventRendererConfig
+import io.element.android.features.messages.impl.timeline.components.LocalOmniaBubbleContentColor
 import io.element.android.features.messages.impl.timeline.model.event.AN_EMOJI_ONLY_TEXT
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextBasedContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextBasedContentPreviewParam
@@ -37,6 +43,7 @@ import io.element.android.libraries.htmlrenderer.api.MentionNodeContent
 import io.element.android.libraries.htmlrenderer.api.ui.HtmlMessageContent
 import io.element.android.libraries.textcomposer.ElementRichTextEditorStyle
 import io.element.android.libraries.textcomposer.mentions.LocalMentionSpanUpdater
+import io.element.android.libraries.textcomposer.mentions.getMentionSpans
 import io.element.android.libraries.textcomposer.mentions.limitMentionPillWidth
 import io.element.android.libraries.ui.common.layout.ContentAvoidingLayout
 import io.element.android.libraries.ui.common.layout.ContentAvoidingLayoutData
@@ -53,6 +60,28 @@ fun TimelineItemTextView(
 ) {
     // The View <-> Compose interop is not working well with Compose UI tests (it loops indefinitely), so we skip it in the UI test mode.
     if (LocalUiTestMode.current) return
+
+    // Omnia: in a translated chat, the message's translation instead of its text (or that it's being translated).
+    val omniaTranslation = LocalOmniaTranslations.current
+    omniaTranslation?.translations?.get(content.body)?.let { translation ->
+        OmniaTranslatedText(
+            translation = translation,
+            onTextLayout = ContentAvoidingLayout.measureLastTextLine(onContentLayoutChange = onContentLayoutChange),
+            modifier = modifier,
+            links = remember(content.formattedBody, content.body) { omniaLinksIn(content.formattedBody, content.body) },
+            onLinkClick = onLinkClick,
+            onLinkLongClick = onLinkLongClick,
+        )
+        return
+    }
+    if (omniaTranslation != null && content.body in omniaTranslation.pending) {
+        OmniaTranslatingText(
+            original = content.body,
+            onTextLayout = ContentAvoidingLayout.measureLastTextLine(onContentLayoutChange = onContentLayoutChange),
+            modifier = modifier,
+        )
+        return
+    }
 
     // When the new timeline event renderer is enabled and the message has a parsed tree, render it
     // natively with Compose. Otherwise fall back to the legacy rich text editor view below.
@@ -102,6 +131,12 @@ fun TimelineItemTextView(
         LocalTextStyle provides textStyle
     ) {
         val text = getTextWithResolvedMentions(content)
+        // Omnia: mention pills in the bubble's colours (a light pill with white text on your purple messages).
+        LocalOmniaBubbleContentColor.current?.let { bubbleContent ->
+            val textColor = bubbleContent.content.toArgb()
+            val pillColor = bubbleContent.content.copy(alpha = 0.22f).toArgb()
+            text.getMentionSpans().forEach { it.omniaRecolor(textColor, pillColor) }
+        }
         Box(
             modifier
                 .semantics { contentDescription = content.plainText }

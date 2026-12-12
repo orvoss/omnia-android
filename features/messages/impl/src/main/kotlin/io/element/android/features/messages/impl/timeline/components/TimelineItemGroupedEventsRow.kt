@@ -73,7 +73,8 @@ fun TimelineItemGroupedEventsRow(
                 onContentClick = null,
                 onGalleryItemClick = {},
                 onLongClick = null,
-                onContentLayoutChange = onContentLayoutChange
+                onContentLayoutChange = onContentLayoutChange,
+                isMine = event.isMine,
             )
         },
 ) {
@@ -147,7 +148,8 @@ private fun TimelineItemGroupedEventsRowContent(
                 onContentClick = null,
                 onGalleryItemClick = {},
                 onLongClick = null,
-                onContentLayoutChange = onContentLayoutChange
+                onContentLayoutChange = onContentLayoutChange,
+                isMine = event.isMine,
             )
         },
 ) {

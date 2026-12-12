@@ -13,6 +13,7 @@ import io.element.android.features.leaveroom.api.LeaveRoomEvent
 import io.element.android.features.leaveroom.api.LeaveRoomState
 import io.element.android.features.roomcall.api.RoomCallState
 import io.element.android.features.roomcall.api.aStandByCallState
+import io.element.android.features.roomdetails.impl.omnia.OmniaDetailsState
 import io.element.android.features.userprofile.api.UserProfileState
 import io.element.android.features.userprofile.api.UserProfileVerificationState
 import io.element.android.features.userprofile.shared.aUserProfileState
@@ -29,6 +30,9 @@ import io.element.android.libraries.matrix.api.room.history.RoomHistoryVisibilit
 import io.element.android.libraries.matrix.api.user.DisplayedStatus
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.ui.components.aMatrixUserList
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.omnia.OmniaOpenInApp
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 
 open class RoomDetailsStatePreviewParam : PreviewParameterProvider<RoomDetailsState> {
@@ -61,6 +65,19 @@ open class RoomDetailsStatePreviewParam : PreviewParameterProvider<RoomDetailsSt
             aSharedHistoryRoomDetailsState(roomHistoryVisibility = RoomHistoryVisibility.Joined),
             aSharedHistoryRoomDetailsState(roomHistoryVisibility = RoomHistoryVisibility.Shared),
             aSharedHistoryRoomDetailsState(roomHistoryVisibility = RoomHistoryVisibility.WorldReadable),
+            // Omnia: a bridged WhatsApp DM (no invite, share or report; the phone number), one pinned and muted, and a merged chat
+            aOmniaDmDetailsState(),
+            aOmniaDmDetailsState(isFavorite = true, hidden = true, hasCustomName = true, roomName = "Mum (custom name)"),
+            aRoomDetailsState(
+                roomName = "Alex",
+                roomAlias = null,
+                isEncrypted = false,
+                isPublic = false,
+                omnia = OmniaDetailsState(
+                    networks = persistentListOf(OmniaNetwork.WhatsApp, OmniaNetwork.Telegram, OmniaNetwork.Meta),
+                    openInApps = persistentListOf(OmniaOpenInApp(OmniaNetwork.WhatsApp, null), OmniaOpenInApp(OmniaNetwork.Telegram, null)),
+                ),
+            ),
             // Add other state here
         )
 }
@@ -127,6 +144,7 @@ fun aRoomDetailsState(
     showDebugInfo: Boolean = false,
     roomHistoryVisibility: RoomHistoryVisibility = RoomHistoryVisibility.Shared,
     hasNewContent: Boolean = false,
+    omnia: OmniaDetailsState? = null,
     eventSink: (RoomDetailsEvent) -> Unit = {},
 ) = RoomDetailsState(
     roomId = roomId,
@@ -159,6 +177,7 @@ fun aRoomDetailsState(
     roomVersion = "12",
     roomHistoryVisibility = roomHistoryVisibility,
     hasNewContent = hasNewContent,
+    omnia = omnia,
     eventSink = eventSink,
 )
 
@@ -199,4 +218,29 @@ fun aSharedHistoryRoomDetailsState(
 ) = aRoomDetailsState(
     isEncrypted = true,
     roomHistoryVisibility = roomHistoryVisibility,
+)
+
+fun aOmniaDmDetailsState(
+    isFavorite: Boolean = false,
+    hidden: Boolean = false,
+    hasCustomName: Boolean = false,
+    roomName: String = "Mum",
+) = aRoomDetailsState(
+    roomName = roomName,
+    roomAlias = null,
+    isPublic = false,
+    isEncrypted = false,
+    isFavorite = isFavorite,
+    canInvite = false,
+    canReportRoom = false,
+    memberCount = 2,
+    roomType = RoomDetailsType.Dm(otherMember = aDmRoomMember(userId = UserId("@whatsapp_61400123456:example.com"), displayName = roomName)),
+    dmOtherMemberDetailsState = aUserProfileState(),
+    omnia = OmniaDetailsState(
+        networks = persistentListOf(OmniaNetwork.WhatsApp),
+        identifier = "+61400123456",
+        openInApps = persistentListOf(OmniaOpenInApp(OmniaNetwork.WhatsApp, "https://wa.me/61400123456")),
+        isHidden = hidden,
+        hasCustomName = hasCustomName,
+    ),
 )

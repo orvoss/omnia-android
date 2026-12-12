@@ -8,10 +8,12 @@
 
 package io.element.android.features.messages.impl.timeline.components.virtual
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement.spacedBy
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,24 +30,26 @@ import io.element.android.libraries.designsystem.theme.components.Text
 internal fun TimelineItemReadMarkerView(
     modifier: Modifier = Modifier
 ) {
-    Column(
+    // Omnia: a centred pill between two hairlines, like the day dividers, instead of small text at the right edge (the
+    // UI hill climb jury, twice, 2026-11-13).
+    val accent = ElementTheme.colors.textActionAccent
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp, horizontal = 18.dp),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = spacedBy(4.dp),
+            .padding(vertical = 12.dp, horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = spacedBy(8.dp),
     ) {
+        HorizontalDivider(modifier = Modifier.weight(1f), color = accent.copy(alpha = 0.4f))
         Text(
-            text = stringResource(id = R.string.screen_room_timeline_read_marker_title).uppercase(),
+            text = stringResource(id = R.string.screen_room_timeline_read_marker_title),
             style = ElementTheme.typography.fontBodySmMedium,
-            color = ElementTheme.colors.textActionAccent,
-        )
-        HorizontalDivider(
+            color = accent,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp),
-            color = ElementTheme.colors.textActionAccent,
+                .background(accent.copy(alpha = 0.12f), CircleShape)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
         )
+        HorizontalDivider(modifier = Modifier.weight(1f), color = accent.copy(alpha = 0.4f))
     }
 }
 

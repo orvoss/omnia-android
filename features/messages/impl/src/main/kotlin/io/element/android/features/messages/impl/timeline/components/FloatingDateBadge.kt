@@ -61,7 +61,8 @@ internal fun BoxScope.FloatingDateBadgeOverlay(
             while (index >= 0) {
                 when (val item = updatedTimelineItems.getOrNull(index)) {
                     is TimelineItem.Event -> return@derivedStateOf item
-                    is TimelineItem.Virtual -> if (item.model is TimelineItemDaySeparatorModel) return@derivedStateOf item
+                    // Omnia: not a gap's divider, which has only the time.
+                    is TimelineItem.Virtual -> if (item.model is TimelineItemDaySeparatorModel && !item.model.omniaTimeGap) return@derivedStateOf item
                     is TimelineItem.GroupedEvents -> return@derivedStateOf item.events.firstOrNull()
                     null -> Unit
                 }

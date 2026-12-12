@@ -63,6 +63,8 @@ fun StartChatView(
     onJoinByAddressClick: () -> Unit,
     onRoomDirectorySearchClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // Omnia: opens "New chat on a network"; null when the server can't start chats on networks.
+    onOmniaNewChatClick: (() -> Unit)? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
 
@@ -107,6 +109,7 @@ fun StartChatView(
                     onJoinByAddressClick = onJoinByAddressClick,
                     onRoomDirectorySearchClick = onRoomDirectorySearchClick,
                     onDmClick = onOpenDM,
+                    onOmniaNewChatClick = onOmniaNewChatClick,
                 )
             }
         }
@@ -168,10 +171,21 @@ private fun CreateRoomActionButtonsList(
     onJoinByAddressClick: () -> Unit,
     onRoomDirectorySearchClick: () -> Unit,
     onDmClick: (RoomId) -> Unit,
+    onOmniaNewChatClick: (() -> Unit)?,
 ) {
     LazyColumn(
         contentPadding = lazyColumnContentPadding,
     ) {
+        // Omnia: a message to someone new on WhatsApp, Telegram...
+        if (onOmniaNewChatClick != null) {
+            item {
+                CreateRoomActionButton(
+                    iconRes = CompoundDrawables.ic_compound_chat_new,
+                    text = stringResource(id = io.element.android.libraries.omnia.R.string.omnia_new_chat_entry),
+                    onClick = onOmniaNewChatClick,
+                )
+            }
+        }
         item {
             CreateRoomActionButton(
                 iconRes = CompoundDrawables.ic_compound_plus,

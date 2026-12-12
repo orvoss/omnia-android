@@ -31,13 +31,15 @@ class DefaultIndicatorServiceTest {
         moleculeFlow(RecompositionMode.Immediate) {
             sut.showRoomListTopBarIndicator().value
         }.test {
-            assertThat(awaitItem()).isTrue()
+            // Omnia: only session verification shows the dot; a missing recovery key or backup doesn't.
+            encryptionService.emitBackupState(BackupState.UNKNOWN)
+            encryptionService.emitRecoveryState(RecoveryState.DISABLED)
             sessionVerificationService.emitNeedsSessionVerification(false)
-            encryptionService.emitBackupState(BackupState.ENABLED)
-            encryptionService.emitRecoveryState(RecoveryState.ENABLED)
-            assertThat(awaitItem()).isFalse()
+            assertThat(expectMostRecentItem()).isFalse()
             sessionVerificationService.emitNeedsSessionVerification(true)
             assertThat(awaitItem()).isTrue()
+            sessionVerificationService.emitNeedsSessionVerification(false)
+            assertThat(awaitItem()).isFalse()
         }
     }
 

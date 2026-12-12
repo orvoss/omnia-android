@@ -40,6 +40,7 @@ import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
+import io.element.android.features.messages.impl.timeline.components.LocalOmniaBubbleContentColor
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVoiceContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVoiceContentPreviewParam
 import io.element.android.libraries.designsystem.atomic.atoms.PlaybackSpeedButton
@@ -271,14 +272,16 @@ private fun CustomIconButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    // Omnia: in a coloured bubble (your own), a solid circle in the text's colour with the icon in the bubble's, like Beeper.
+    val omniaBubble = LocalOmniaBubbleContentColor.current
     IconButton(
         onClick = onClick,
         modifier = Modifier
-            .background(color = ElementTheme.colors.bgCanvasDefault, shape = CircleShape)
+            .background(color = omniaBubble?.content ?: ElementTheme.colors.bgCanvasDefault, shape = CircleShape)
             .size(36.dp),
         enabled = enabled,
         colors = IconButtonDefaults.iconButtonColors(
-            contentColor = ElementTheme.colors.iconSecondary,
+            contentColor = omniaBubble?.bubble ?: ElementTheme.colors.iconSecondary,
             disabledContentColor = ElementTheme.colors.iconDisabled,
         ),
         content = content,

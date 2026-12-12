@@ -38,6 +38,17 @@ import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.FakeMatrixClientProvider
 import io.element.android.libraries.matrix.test.core.aBuildMeta
 import io.element.android.libraries.matrix.ui.components.switchaccount.OtherAccount
+import io.element.android.libraries.omnia.InMemoryOmniaGifKeys
+import io.element.android.libraries.omnia.InMemoryOmniaLinkPreviewsPrefs
+import io.element.android.libraries.omnia.NoOmniaThemeMoveOver
+import io.element.android.libraries.omnia.OmniaGifKeyStatus
+import io.element.android.libraries.omnia.OmniaGifKeys
+import io.element.android.libraries.omnia.OmniaLinkPreviewsPrefs
+import io.element.android.libraries.omnia.OmniaReportedAds
+import io.element.android.libraries.omnia.OmniaSyncedThemes
+import io.element.android.libraries.omnia.OmniaTranslated
+import io.element.android.libraries.omnia.OmniaTranslationEngine
+import io.element.android.libraries.omnia.OmniaTranslations
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
 import io.element.android.libraries.sessionstorage.api.SessionStore
@@ -50,6 +61,8 @@ import io.element.android.tests.testutils.test
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -387,6 +400,48 @@ class PreferencesRootPresenterTest {
         }
     }
 
+    @Test
+    fun `present - link previews are on by default and can be turned off`() = runTest {
+        val prefs = InMemoryOmniaLinkPreviewsPrefs()
+        createPreferencesRootPresenter(omniaLinkPreviewsPrefs = prefs).test {
+            val initial = awaitFirstItem()
+            assertThat(initial.omniaLinkPreviews).isTrue()
+            initial.eventSink(PreferencesRootEvent.OmniaSetLinkPreviews(false))
+            consumeItemsUntilPredicate { !it.omniaLinkPreviews }
+            assertThat(prefs.enabled.value).isFalse()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - the KLIPY key is saved cleaned and cleared`() = runTest {
+        val keys = InMemoryOmniaGifKeys()
+        createPreferencesRootPresenter(omniaGifKeys = keys).test {
+            val initial = awaitFirstItem()
+            assertThat(initial.omniaGifKeyStatus).isEqualTo(OmniaGifKeyStatus.NotSet)
+            assertThat(initial.omniaHasSavedGifKey).isFalse()
+            initial.eventSink(PreferencesRootEvent.OmniaSetGifKey(" \"abc123\" \n"))
+            val saved = consumeItemsUntilPredicate { it.omniaHasSavedGifKey }.last()
+            assertThat(saved.omniaGifKeyStatus).isEqualTo(OmniaGifKeyStatus.Saved)
+            assertThat(keys.savedKey).isEqualTo("abc123")
+            saved.eventSink(PreferencesRootEvent.OmniaSetGifKey(""))
+            val cleared = consumeItemsUntilPredicate { !it.omniaHasSavedGifKey }.last()
+            assertThat(cleared.omniaGifKeyStatus).isEqualTo(OmniaGifKeyStatus.NotSet)
+            assertThat(keys.savedKey).isNull()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - a built-in KLIPY key is shown as built in`() = runTest {
+        createPreferencesRootPresenter(omniaGifKeys = InMemoryOmniaGifKeys(builtIn = "builtin", saved = "saved")).test {
+            val initial = awaitFirstItem()
+            assertThat(initial.omniaGifKeyStatus).isEqualTo(OmniaGifKeyStatus.BuiltIn)
+            assertThat(initial.omniaHasSavedGifKey).isTrue()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private suspend fun <T> ReceiveTurbine<T>.awaitFirstItem(): T {
         skipItems(1)
         return awaitItem()
@@ -400,6 +455,8 @@ class PreferencesRootPresenterTest {
         appPreferencesStore: AppPreferencesStore = InMemoryAppPreferencesStore(),
         locationService: LocationService = FakeLocationService(isServiceAvailable = true),
         matrixClientProvider: MatrixClientProvider = FakeMatrixClientProvider(),
+        omniaLinkPreviewsPrefs: OmniaLinkPreviewsPrefs = InMemoryOmniaLinkPreviewsPrefs(),
+        omniaGifKeys: OmniaGifKeys = InMemoryOmniaGifKeys(),
     ) = PreferencesRootPresenter(
         matrixClient = matrixClient,
         analyticsService = FakeAnalyticsService(),
@@ -414,5 +471,24 @@ class PreferencesRootPresenterTest {
         userStatusPresenter = { aUserStatusState() },
         preferencesAccountPresenter = { aPreferencesAccountState() },
         sessionCoroutineScope = this,
+        omniaReportedAds = OmniaReportedAds(matrixClient, this),
+        omniaTranslations = FakeTranslations(),
+        omniaSyncedThemes = OmniaSyncedThemes(matrixClient, NoOmniaThemeMoveOver, this),
+        omniaLinkPreviewsPrefs = omniaLinkPreviewsPrefs,
+        omniaGifKeys = omniaGifKeys,
     )
+}
+
+/** Only the Gemini key is used by Settings. */
+private class FakeTranslations : OmniaTranslations {
+    override val translatedRooms: StateFlow<Set<String>> = MutableStateFlow(emptySet())
+    override val lastEngine: StateFlow<OmniaTranslationEngine?> = MutableStateFlow(null)
+    override var geminiKey: String? = null
+    override val targetLanguage: String = "en"
+    override fun setRoomTranslated(roomId: String, translated: Boolean) = Unit
+    override suspend fun detectLanguage(texts: List<String>): String? = null
+    override suspend fun translate(texts: List<String>, target: String): List<OmniaTranslated?> = texts.map { null }
+    override fun cachedTranslation(text: String): String? = null
+    override fun outgoingLanguage(roomId: String): String? = null
+    override fun setOutgoingLanguage(roomId: String, language: String?) = Unit
 }

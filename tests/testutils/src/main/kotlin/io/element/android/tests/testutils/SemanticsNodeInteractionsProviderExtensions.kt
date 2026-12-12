@@ -26,6 +26,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import io.element.android.libraries.ui.strings.CommonStrings
 import org.junit.rules.TestRule
 
@@ -84,4 +85,12 @@ fun AndroidComposeUiTest<ComponentActivity>.assertNoNodeWithText(@StringRes res:
 fun AndroidComposeUiTest<ComponentActivity>.assertNodeWithTextIsDisplayed(@StringRes res: Int) {
     val text = checkNotNull(activity).getString(res)
     onNodeWithText(text).assertIsDisplayed()
+}
+
+/** Omnia: like [clickOn], for items that may be below the fold of a scrolling list (Omnia's longer chat menu). */
+fun AndroidComposeUiTest<ComponentActivity>.scrollToAndClickOn(@StringRes res: Int) {
+    val text = activity!!.getString(res)
+    onNode(hasText(text) and hasClickAction())
+        .performScrollTo()
+        .performClick()
 }

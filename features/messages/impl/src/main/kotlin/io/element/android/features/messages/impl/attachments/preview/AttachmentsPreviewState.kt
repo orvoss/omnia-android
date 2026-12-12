@@ -13,6 +13,7 @@ import io.element.android.features.messages.impl.attachments.Attachment
 import io.element.android.features.messages.impl.attachments.preview.imageeditor.AttachmentImageEditorState
 import io.element.android.features.messages.impl.attachments.video.MediaOptimizationSelectorState
 import io.element.android.libraries.mediaupload.api.MediaUploadInfo
+import io.element.android.libraries.omnia.OmniaFileProblem
 import io.element.android.libraries.textcomposer.model.TextEditorState
 import kotlinx.collections.immutable.ImmutableList
 
@@ -28,6 +29,8 @@ data class AttachmentsPreviewState(
     val displayFileTooLargeError: Boolean,
     val currentIndex: Int,
     val eventSink: (AttachmentsPreviewEvent) -> Unit,
+    // Omnia: why the chat's network won't take one of the files, if it won't.
+    val omniaFileProblem: OmniaFileProblem? = null,
 ) {
     val isGallery: Boolean get() = attachments.size > 1
     val totalCount: Int get() = attachments.size

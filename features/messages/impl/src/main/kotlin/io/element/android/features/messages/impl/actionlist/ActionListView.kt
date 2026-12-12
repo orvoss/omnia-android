@@ -36,8 +36,11 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -62,8 +65,13 @@ import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUser
 import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUserSendFailure.ChangedIdentity
 import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUserSendFailure.None
 import io.element.android.features.messages.impl.crypto.sendfailure.VerifiedUserSendFailure.UnsignedDevice
+import io.element.android.features.messages.impl.omnia.OmniaFavouriteReactionsEditor
+import io.element.android.features.messages.impl.omnia.OmniaMessageMenu
+import io.element.android.features.messages.impl.omnia.OmniaMessageMenuState
+import io.element.android.features.messages.impl.omnia.OmniaReactionsRow
 import io.element.android.features.messages.impl.timeline.a11y.a11yReactionAction
 import io.element.android.features.messages.impl.timeline.components.MessageShieldView
+import io.element.android.features.messages.impl.timeline.components.customreaction.ExpandSheetWhenImeIsVisible
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAttachmentsContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAudioContent
@@ -112,6 +120,8 @@ fun ActionListView(
     onCustomReactionClick: (TimelineItem.Event) -> Unit,
     onVerifiedUserSendFailureClick: (TimelineItem.Event) -> Unit,
     modifier: Modifier = Modifier,
+    // Omnia: the chat's menu over the timeline (Google Messages'); without it, or the bubble's picture, the sheet.
+    omniaMessageMenu: OmniaMessageMenuState? = null,
 ) {
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -157,13 +167,48 @@ fun ActionListView(
         }
     }
 
-    if (targetItem != null) {
+    val omniaTarget = state.target as? ActionListState.Target.Success
+    if (omniaMessageMenu != null && targetItem != null && omniaTarget != null && omniaMessageMenu.handles(targetItem)) {
+        OmniaMessageMenu(
+            menu = omniaMessageMenu,
+            target = omniaTarget,
+            onActionClick = { onSelectAction(it, targetItem) },
+            onClosed = { state.eventSink(ActionListEvent.Clear) },
+            sendFailure = if (omniaTarget.verifiedUserSendFailure != None) {
+                { close ->
+                    VerifiedUserSendFailureView(
+                        sendFailure = omniaTarget.verifiedUserSendFailure,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { close { onVerifiedUserSendFailureClick(targetItem) } },
+                    )
+                }
+            } else {
+                null
+            },
+            reactions = if (omniaTarget.displayEmojiReactions) {
+                { close ->
+                    OmniaMenuReactions(
+                        state = state,
+                        target = omniaTarget,
+                        onEmojiClick = { emoji -> close { onEmojiReactionClick(emoji, targetItem) } },
+                        onMoreClick = { close { onCustomReactionClick(targetItem) } },
+                    )
+                }
+            } else {
+                null
+            },
+        )
+    } else if (omniaMessageMenu != null && targetItem != null && omniaMessageMenu.handles(targetItem)) {
+        // Omnia: still loading the actions, or taking the bubble's picture.
+    } else if (targetItem != null) {
         ModalBottomSheet(
             sheetState = sheetState,
             onDismissRequest = ::onDismiss,
             modifier = modifier,
             scrollable = false,
         ) {
+            // Omnia: the favourite reactions' editor opens the keyboard.
+            ExpandSheetWhenImeIsVisible(sheetState)
             ActionListViewContent(
                 state = state,
                 onActionClick = ::onItemActionClick,
@@ -232,13 +277,7 @@ private fun ActionListViewContent(
                 }
                 if (target.displayEmojiReactions) {
                     item {
-                        EmojiReactionsRow(
-                            recentEmojis = target.recentEmojis,
-                            highlightedEmojis = target.event.reactionsState.highlightedKeys,
-                            onEmojiReactionClick = onEmojiReactionClick,
-                            onCustomReactionClick = onCustomReactionClick,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        OmniaMenuReactions(state, target, onEmojiReactionClick, onCustomReactionClick)
                         HorizontalDivider()
                     }
                 }
@@ -261,6 +300,35 @@ private fun ActionListViewContent(
                 }
             }
         }
+    }
+}
+
+// Omnia: Beeper-style row of the favourite reactions, held to edit them, instead of upstream's EmojiReactionsRow.
+@Composable
+private fun OmniaMenuReactions(
+    state: ActionListState,
+    target: ActionListState.Target.Success,
+    onEmojiClick: (String) -> Unit,
+    onMoreClick: () -> Unit,
+) {
+    var editing by remember(target.event.eventOrTransactionId) { mutableStateOf(false) }
+    val favourites = target.omniaFavourites
+    if (editing && favourites != null) {
+        OmniaFavouriteReactionsEditor(
+            favourites = favourites,
+            onChange = { state.eventSink(ActionListEvent.OmniaSetFavouriteReactions(it)) },
+            onDone = { editing = false },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else {
+        OmniaReactionsRow(
+            emojis = target.recentEmojis,
+            highlightedEmojis = target.event.reactionsState.highlightedKeys,
+            onEmojiClick = onEmojiClick,
+            onMoreClick = onMoreClick.takeIf { !target.omniaOnlyListedReactions },
+            onEdit = if (favourites != null) ({ editing = true }) else null,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -369,6 +437,8 @@ private fun EmojiReactionsRow(
     onEmojiReactionClick: (String) -> Unit,
     onCustomReactionClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // Omnia: hidden when the network only takes the reactions listed.
+    showCustomReaction: Boolean = true,
 ) {
     Row(
         modifier = modifier.padding(end = 16.dp, top = 16.dp, bottom = 16.dp),
@@ -412,7 +482,8 @@ private fun EmojiReactionsRow(
             }
         }
 
-        Box(
+        if (showCustomReaction) {
+            Box(
             modifier = Modifier
                 .padding(end = 10.dp)
                 .requiredSize(48.dp),
@@ -435,6 +506,7 @@ private fun EmojiReactionsRow(
                         traversalIndex = 1f
                     }
             )
+        }
         }
     }
 }

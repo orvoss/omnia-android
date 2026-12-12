@@ -8,6 +8,9 @@
 
 package io.element.android.features.home.impl.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -18,25 +21,35 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
@@ -45,6 +58,20 @@ import io.element.android.features.home.impl.model.LatestEvent
 import io.element.android.features.home.impl.model.RoomListRoomSummary
 import io.element.android.features.home.impl.model.RoomListRoomSummaryPreviewParam
 import io.element.android.features.home.impl.model.RoomSummaryDisplayType
+import io.element.android.features.home.impl.omnia.LocalOmniaChatListTyping
+import io.element.android.features.home.impl.omnia.OmniaChatDragState
+import io.element.android.features.home.impl.omnia.OmniaChatSelectionEvent
+import io.element.android.features.home.impl.omnia.OmniaCodeChip
+import io.element.android.features.home.impl.omnia.OmniaContactEvent
+import io.element.android.features.home.impl.omnia.OmniaDropAction
+import io.element.android.features.home.impl.omnia.OmniaDropTarget
+import io.element.android.features.home.impl.omnia.OmniaFolderAvatar
+import io.element.android.features.home.impl.omnia.OmniaPersonChats
+import io.element.android.features.home.impl.omnia.OmniaSelectedCheck
+import io.element.android.features.home.impl.omnia.omniaCanSelect
+import io.element.android.features.home.impl.omnia.omniaChatDragSource
+import io.element.android.features.home.impl.omnia.omniaTypingText
+import io.element.android.features.home.impl.omnia.typingIn
 import io.element.android.features.home.impl.roomlist.RoomListEvent
 import io.element.android.libraries.core.extensions.toSafeLength
 import io.element.android.libraries.designsystem.atomic.atoms.UnreadIndicatorAtom
@@ -65,10 +92,13 @@ import io.element.android.libraries.matrix.api.user.DisplayedStatus
 import io.element.android.libraries.matrix.ui.components.DisplayNameWithStatus
 import io.element.android.libraries.matrix.ui.components.InviteSenderView
 import io.element.android.libraries.matrix.ui.model.InviteSender
+import io.element.android.libraries.omnia.NetworkBadge
+import io.element.android.libraries.omnia.formatOmniaTime
 import io.element.android.libraries.ui.strings.CommonStrings
 import timber.log.Timber
 
-internal val minHeight = 84.dp
+// Omnia: 72dp rows with a one-line preview, like WhatsApp and Telegram (Element: 84dp, two lines).
+internal val minHeight = 72.dp
 
 @Composable
 internal fun RoomSummaryRow(
@@ -80,6 +110,13 @@ internal fun RoomSummaryRow(
     showUnreadCount: Boolean = false,
     showAllActivity: Boolean = false,
     eventSink: (RoomListEvent) -> Unit,
+    // Omnia: multi-select. While selecting, a long press toggles the chat too.
+    omniaSelecting: Boolean = false,
+    omniaSelected: Boolean = false,
+    // Omnia: drag-and-drop into/out of folders and onto the pinned strip.
+    omniaDragState: OmniaChatDragState? = null,
+    omniaDragItems: (() -> List<RoomListRoomSummary>)? = null,
+    onOmniaDrop: ((OmniaDropAction) -> Unit)? = null,
 ) {
     Box(modifier = modifier) {
         when (room.displayType) {
@@ -119,9 +156,25 @@ internal fun RoomSummaryRow(
             RoomSummaryDisplayType.ROOM -> {
                 RoomSummaryScaffoldRow(
                     room = room,
-                    onClick = onClick,
+                    // Omnia: in People, a tap opens the person's contact card.
+                    onClick = if (room.omniaPerson != null && !omniaSelecting) {
+                        { eventSink(RoomListEvent.OmniaContact(OmniaContactEvent.Open(room.roomId))) }
+                    } else {
+                        onClick
+                    },
+                    omniaSelected = omniaSelected,
+                    omniaDragState = omniaDragState,
+                    omniaDragItems = omniaDragItems,
+                    onOmniaDrop = onOmniaDrop,
                     onLongClick = {
-                        eventSink(RoomListEvent.ShowContextMenu(room))
+                        // Omnia: a folder has its own menu.
+                        if (omniaSelecting) {
+                            eventSink(RoomListEvent.OmniaSelection(OmniaChatSelectionEvent.Toggle(room.roomId)))
+                        } else if (room.omniaFolder != null) {
+                            eventSink(RoomListEvent.ShowFolderMenu(room.omniaFolder.id))
+                        } else {
+                            eventSink(RoomListEvent.ShowContextMenu(room))
+                        }
                     },
                 ) {
                     NameAndTimestampRow(
@@ -129,8 +182,21 @@ internal fun RoomSummaryRow(
                         timestamp = room.timestamp,
                         isHighlighted = room.isHighlighted,
                         dmUserStatus = room.dmUserStatus,
+                        // Omnia: unread chats stand out, like Beeper.
+                        isUnread = room.hasNewContent,
+                        reminderAt = room.omniaReminderAt,
+                        folderExpanded = room.omniaFolder?.isExpanded,
                     )
-                    MessagePreviewAndIndicatorRow(room = room, showUnreadCount = showUnreadCount, showAllActivity = showAllActivity)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    // Omnia: in the People list, the person's chats on each network instead of the preview.
+                    if (room.omniaPerson != null && room.omniaPerson.chats.size > 1 && !omniaSelecting) {
+                        OmniaPersonChats(
+                            person = room.omniaPerson,
+                            onOpenChat = { roomId -> onClick(room.copy(roomId = roomId, omniaPerson = null)) },
+                        )
+                    } else {
+                        MessagePreviewAndIndicatorRow(room = room, showUnreadCount = showUnreadCount, showAllActivity = showAllActivity)
+                    }
                 }
             }
             RoomSummaryDisplayType.KNOCKED -> {
@@ -177,40 +243,130 @@ private fun RoomSummaryScaffoldRow(
     onLongClick: (RoomListRoomSummary) -> Unit,
     modifier: Modifier = Modifier,
     hideAvatarImage: Boolean = false,
+    omniaSelected: Boolean = false,
+    omniaDragState: OmniaChatDragState? = null,
+    omniaDragItems: (() -> List<RoomListRoomSummary>)? = null,
+    onOmniaDrop: ((OmniaDropAction) -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val clickModifier = Modifier
-        .combinedClickable(
-            onClick = { onClick(room) },
-            onLongClick = { onLongClick(room) },
-            onLongClickLabel = stringResource(CommonStrings.action_open_context_menu),
-            indication = ripple(),
-            interactionSource = remember { MutableInteractionSource() }
-        )
-        .onKeyboardContextMenuAction { onLongClick(room) }
+    val folderBoundId = room.omniaFolder?.id ?: room.omniaFolderParentId
+    val folderBoundKey = if (room.omniaFolder != null) "row" else "child_${room.roomId.value}"
+    if (folderBoundId != null && omniaDragState != null) {
+        DisposableEffect(omniaDragState, folderBoundId, folderBoundKey) {
+            onDispose { omniaDragState.unregisterFolderBound(folderBoundId, folderBoundKey) }
+        }
+    }
+    val folderDropHovered = room.omniaFolder != null && omniaDragState?.hoveredTarget == OmniaDropTarget.Folder(room.omniaFolder.id)
+    val canDrag = omniaDragState != null && omniaDragItems != null && onOmniaDrop != null && room.omniaCanSelect()
+    val longClickLabel = stringResource(CommonStrings.action_open_context_menu)
+    val clickModifier = if (canDrag) {
+        Modifier
+            .omniaChatDragSource(
+                enabled = true,
+                dragState = omniaDragState,
+                itemsProvider = omniaDragItems,
+                onLongClick = { onLongClick(room) },
+                onDrop = onOmniaDrop,
+            )
+            .clickable(
+                onClick = { onClick(room) },
+                indication = ripple(),
+                interactionSource = remember { MutableInteractionSource() },
+            )
+            .semantics {
+                onLongClick(label = longClickLabel) {
+                    onLongClick(room)
+                    true
+                }
+            }
+            .onKeyboardContextMenuAction { onLongClick(room) }
+    } else {
+        Modifier
+            .combinedClickable(
+                onClick = { onClick(room) },
+                onLongClick = { onLongClick(room) },
+                onLongClickLabel = longClickLabel,
+                indication = ripple(),
+                interactionSource = remember { MutableInteractionSource() }
+            )
+            .onKeyboardContextMenuAction { onLongClick(room) }
+    }
+    val boundsModifier = if (folderBoundId != null && omniaDragState != null) {
+        Modifier.onGloballyPositioned { coords ->
+            if (coords.isAttached) omniaDragState.registerFolderBound(folderBoundId, folderBoundKey, coords.boundsInRoot())
+        }
+    } else {
+        Modifier
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .then(boundsModifier)
             .heightIn(min = minHeight)
+            // Omnia: highlight drop target folders and selected chats.
+            .then(
+                when {
+                    folderDropHovered -> Modifier
+                        .background(ElementTheme.colors.bgAccentRest.copy(alpha = 0.10f))
+                        .border(1.5.dp, ElementTheme.colors.bgAccentRest, RoundedCornerShape(10.dp))
+                    omniaSelected -> Modifier.background(ElementTheme.colors.bgSubtleSecondary)
+                    else -> Modifier
+                }
+            )
             .then(clickModifier)
-            .padding(horizontal = 16.dp, vertical = 11.dp)
+            .padding(
+                start = if (room.omniaFolderParentId != null) 28.dp else 16.dp,
+                end = 16.dp,
+                top = 10.dp,
+                bottom = 10.dp,
+            )
             .height(IntrinsicSize.Min),
     ) {
-        Avatar(
-            avatarData = room.avatarData,
-            avatarType = if (room.isSpace) {
-                AvatarType.Space(isTombstoned = room.isTombstoned)
+        if (room.omniaFolderParentId != null) {
+            Box(
+                modifier = Modifier
+                    .padding(end = 10.dp)
+                    .width(2.dp)
+                    .fillMaxHeight()
+                    .background(ElementTheme.colors.borderInteractiveSecondary.copy(alpha = 0.45f), RoundedCornerShape(1.dp)),
+            )
+        }
+        // Omnia: the network badge sits on the avatar's bottom-right corner.
+        Box {
+            // Omnia: a folder shows a folder icon instead of an avatar.
+            if (room.omniaFolder != null) {
+                OmniaFolderAvatar(size = room.avatarData.size.dp)
             } else {
-                AvatarType.Room(
-                    heroes = room.heroes,
-                    isTombstoned = room.isTombstoned,
+                Avatar(
+                    avatarData = room.avatarData,
+                    avatarType = if (room.isSpace) {
+                        AvatarType.Space(isTombstoned = room.isTombstoned)
+                    } else {
+                        AvatarType.Room(
+                            heroes = room.heroes,
+                            isTombstoned = room.isTombstoned,
+                        )
+                    },
+                    hideImage = hideAvatarImage,
                 )
-            },
-            hideImage = hideAvatarImage,
-        )
-        Spacer(modifier = Modifier.width(16.dp))
+            }
+            // Omnia: a selected chat has a checkmark over its avatar.
+            if (omniaSelected) {
+                OmniaSelectedCheck(modifier = Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp))
+            } else if (room.network != null) {
+                NetworkBadge(
+                    network = room.network,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 2.dp, y = 2.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        // Omnia: name and preview centred beside the avatar.
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+            verticalArrangement = Arrangement.Center,
             content = content,
         )
     }
@@ -222,33 +378,77 @@ private fun NameAndTimestampRow(
     timestamp: String?,
     isHighlighted: Boolean,
     dmUserStatus: DisplayedStatus?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isUnread: Boolean = false,
+    reminderAt: Long? = null,
+    folderExpanded: Boolean? = null,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = spacedBy(16.dp)
+        horizontalArrangement = spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         val displayName = name?.toSafeLength(ellipsize = true) ?: stringResource(id = CommonStrings.common_no_room_name)
-        DisplayNameWithStatus(
-            name = displayName,
-            status = dmUserStatus,
+        Row(
             modifier = Modifier.weight(1f),
-            style = ElementTheme.typography.fontBodyLgMedium,
-            nameColor = ElementTheme.colors.roomListRoomName,
-            nameFontStyle = FontStyle.Italic.takeIf { name == null },
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (folderExpanded != null) {
+                Icon(
+                    imageVector = if (folderExpanded) CompoundIcons.ChevronDown() else CompoundIcons.ChevronRight(),
+                    contentDescription = null,
+                    tint = ElementTheme.colors.iconSecondary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            DisplayNameWithStatus(
+                name = displayName,
+                status = dmUserStatus,
+                modifier = Modifier.weight(1f, fill = false),
+                // Omnia: bold when unread, regular when read (like Beeper's own app), so unread chats stand out.
+                // Omnia: 17sp, a step above the 15sp preview, so the two lines don't read as one block.
+                style = omniaNameStyle(isUnread),
+                nameColor = ElementTheme.colors.roomListRoomName,
+                nameFontStyle = FontStyle.Italic.takeIf { name == null },
+            )
+        }
+        // Omnia: a chat with a reminder shows when it's due.
+        if (reminderAt != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = CompoundIcons.Time(),
+                    contentDescription = null,
+                    tint = ElementTheme.colors.iconAccentPrimary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = formatOmniaTime(reminderAt),
+                    style = ElementTheme.typography.fontBodySmMedium,
+                    color = ElementTheme.colors.textActionAccent,
+                    modifier = Modifier.padding(start = 2.dp),
+                )
+            }
+        }
         // Timestamp
         Text(
             text = timestamp.orEmpty(),
             style = ElementTheme.typography.fontBodySmMedium,
-            color = if (isHighlighted) {
-                ElementTheme.colors.textActionAccent
-            } else {
-                ElementTheme.colors.roomListRoomMessageDate
-            },
+            // Omnia: tint unread timestamps in the accent colour to visually anchor the unread pill.
+            color = if (isUnread) ElementTheme.colors.textActionAccent else ElementTheme.colors.roomListRoomMessageDate,
         )
     }
 }
+
+@Composable
+private fun omniaNameStyle(isUnread: Boolean) = ElementTheme.typography.fontBodyLgRegular.copy(
+    fontSize = 17.sp,
+    lineHeight = 22.sp,
+    fontWeight = if (isUnread) FontWeight.Bold else FontWeight.Normal,
+)
+
+@Composable
+private fun omniaPreviewStyle() = ElementTheme.typography.fontBodyMdRegular.copy(fontSize = 15.sp, lineHeight = 20.sp)
 
 @Composable
 private fun InviteSubtitle(
@@ -309,9 +509,8 @@ private fun MessagePreviewAndIndicatorRow(
                     modifier = Modifier.weight(1f),
                     text = stringResource(CommonStrings.common_message_failed_to_send),
                     color = ElementTheme.colors.textCriticalPrimary,
-                    style = ElementTheme.typography.fontBodyMdRegular,
-                    minLines = 2,
-                    maxLines = 2,
+                    style = omniaPreviewStyle(),
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             } else {
@@ -326,17 +525,24 @@ private fun MessagePreviewAndIndicatorRow(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                 }
-                val messagePreview = room.latestEvent.content()
+                // Omnia: "typing…" in place of the preview, like WhatsApp and Telegram.
+                val typing = LocalOmniaChatListTyping.current.typingIn(room)
+                val messagePreview = if (typing != null) omniaTypingText(typing, room) else room.latestEvent.content()
                 val annotatedMessagePreview = messagePreview as? AnnotatedString ?: AnnotatedString(text = messagePreview?.toString().orEmpty())
                 Text(
                     modifier = Modifier
                         .weight(1f)
                         .clipToBounds(),
                     text = annotatedMessagePreview,
-                    color = ElementTheme.colors.roomListRoomMessage,
-                    style = ElementTheme.typography.fontBodyMdRegular,
-                    minLines = 2,
-                    maxLines = 2,
+                    // Omnia: an unread chat's message is brighter, like Beeper.
+                    color = when {
+                        typing != null -> ElementTheme.colors.textActionAccent
+                        room.hasNewContent -> ElementTheme.colors.textPrimary
+                        else -> ElementTheme.colors.roomListRoomMessage
+                    },
+                    // Omnia: one 15sp line, like WhatsApp and Telegram.
+                    style = omniaPreviewStyle(),
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -351,6 +557,8 @@ private fun MessagePreviewAndIndicatorRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val tint = if (room.isHighlighted) ElementTheme.colors.textActionAccent else ElementTheme.colors.iconQuaternary
+            // Omnia: a verification code can be copied from the list.
+            room.omniaCode?.let { OmniaCodeChip(code = it) }
             if (room.hasRoomCall) {
                 OnGoingCallIcon(
                     color = tint,

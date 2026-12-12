@@ -24,6 +24,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.TimelineItemE
 import io.element.android.libraries.matrix.api.user.DisplayedStatus
 import io.element.android.libraries.matrix.impl.core.RustSendHandle
 import io.element.android.libraries.matrix.impl.user.from
+import io.element.android.libraries.omnia.OmniaDisplayNames
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -43,6 +44,8 @@ class EventTimelineItemMapper(
     private val contentMapper: TimelineEventContentMapper = TimelineEventContentMapper(),
 ) {
     fun map(eventTimelineItem: RustEventTimelineItem): EventTimelineItem = eventTimelineItem.run {
+        // Omnia: cache debugInfo per mapped item so multiple Omnia inspections don't repeat the Rust FFI JSON dump.
+        val cachedDebugInfo = lazy(LazyThreadSafetyMode.PUBLICATION) { lazyProvider.debugInfo().map() }
         EventTimelineItem(
             eventId = eventOrTransactionId.eventId(),
             transactionId = eventOrTransactionId.transactionId(),
@@ -60,7 +63,7 @@ class EventTimelineItemMapper(
             timestamp = timestamp.toLong(),
             content = contentMapper.map(content),
             origin = origin?.map(),
-            timelineItemDebugInfoProvider = { lazyProvider.debugInfo().map() },
+            timelineItemDebugInfoProvider = { cachedDebugInfo.value },
             messageShieldProvider = { strict -> lazyProvider.getShields(strict).map() },
             sendHandleProvider = { lazyProvider.getSendHandle()?.let(::RustSendHandle) },
             forwarder = forwarder?.let { UserId(it) },
@@ -75,7 +78,7 @@ fun RustProfileDetails.map(): ProfileDetails {
         RustProfileDetails.Unavailable -> ProfileDetails.Unavailable
         is RustProfileDetails.Error -> ProfileDetails.Error(message)
         is RustProfileDetails.Ready -> ProfileDetails.Ready(
-            displayName = displayName,
+            displayName = OmniaDisplayNames.clean(displayName), // Omnia: no "(WA)".
             displayNameAmbiguous = displayNameAmbiguous,
             avatarUrl = avatarUrl,
             displayedStatus = DisplayedStatus.from(status, call),

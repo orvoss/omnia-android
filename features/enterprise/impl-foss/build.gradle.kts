@@ -25,6 +25,8 @@ dependencies {
     implementation(projects.libraries.architecture)
     implementation(projects.libraries.androidutils)
     implementation(projects.libraries.matrix.api)
+    // Omnia
+    implementation(projects.libraries.omnia)
     implementation(libs.serialization.json)
 
     testCommonDependencies(libs)

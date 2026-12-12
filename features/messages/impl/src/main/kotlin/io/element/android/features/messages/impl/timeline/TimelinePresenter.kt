@@ -30,6 +30,7 @@ import io.element.android.features.messages.impl.R
 import io.element.android.features.messages.impl.UserEventPermissions
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureEvent
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureState
+import io.element.android.features.messages.impl.omnia.OmniaTimelineInputs
 import io.element.android.features.messages.impl.timeline.components.MessageShieldData
 import io.element.android.features.messages.impl.timeline.factories.TimelineItemsFactory
 import io.element.android.features.messages.impl.timeline.factories.TimelineItemsFactoryConfig
@@ -119,6 +120,8 @@ class TimelinePresenter(
     private val timelineProtectionPresenter: Presenter<TimelineProtectionState>,
     private val clipboardHelper: ClipboardHelper,
     private val toastHelper: ToastHelper,
+    // Omnia: send order, no bridge housekeeping, Telegram albums and buttons, deleted messages from the server.
+    private val omniaTimeline: OmniaTimelineInputs,
     private val appPreferencesStore: AppPreferencesStore,
 ) : Presenter<TimelineState> {
     private val tag = "TimelinePresenter"
@@ -403,15 +406,17 @@ class TimelinePresenter(
                 .onEach { eventIdsToDeselect -> selectionState.value = selectionState.value.deselect(eventIdsToDeselect) }
                 .launchIn(this)
 
-            timelineController.timelineItems()
-                .onEach { items ->
+            // Omnia: arranged and with omnia's extras.
+            omniaTimeline.of(room, timelineController.timelineItems())
+                .onEach { omnia ->
+                    val items = omnia.items
                     val parent = analyticsService.getLongRunningTransaction(DisplayFirstTimelineItems)
                     val transaction = parent?.startChild("timelineItemsFactory.replaceWith", "Processing timeline items")
                     transaction?.putExtraData(AnalyticsUserData.TIMELINE_ITEM_COUNT, items.count().toString())
-                    timelineItemsFactory.replaceWith(timelineItems = items)
+                    timelineItemsFactory.replaceWith(timelineItems = omnia.arranged, omniaTelegram = omnia.telegram, omniaDeletedChanges = omnia.deletedChanges)
                     transaction?.finish()
                 }
-                .onEach(redactedVoiceMessageManager::onEachMatrixTimelineItem)
+                .onEach { redactedVoiceMessageManager.onEachMatrixTimelineItem(it.items) }
                 .flowOn(dispatchers.computation)
                 .launchIn(this)
         }

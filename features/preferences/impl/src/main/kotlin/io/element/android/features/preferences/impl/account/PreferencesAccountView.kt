@@ -8,23 +8,22 @@
 package io.element.android.features.preferences.impl.account
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewParameter
+import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.preferences.impl.R
-import io.element.android.libraries.designsystem.components.list.ListItemContent
-import io.element.android.libraries.designsystem.components.preferences.PreferenceCategory
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
-import io.element.android.libraries.designsystem.theme.components.HorizontalDivider
-import io.element.android.libraries.designsystem.theme.components.IconSource
-import io.element.android.libraries.designsystem.theme.components.ListItem
-import io.element.android.libraries.designsystem.theme.components.ListItemStyle
-import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.libraries.designsystem.theme.components.Icon
+import io.element.android.libraries.omnia.OmniaSettingsBadge
+import io.element.android.libraries.omnia.OmniaSettingsGroup
+import io.element.android.libraries.omnia.OmniaSettingsRow
+import io.element.android.libraries.omnia.OmniaSettingsStyle
 import io.element.android.libraries.ui.strings.CommonStrings
+import io.element.android.libraries.omnia.R as OmniaR
 
 @Composable
 fun PreferencesAccountView(
@@ -38,27 +37,37 @@ fun PreferencesAccountView(
     onSignOutClick: () -> Unit,
     onDeactivateClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // Omnia: Notifications is shown with omnia's app settings, at the top of Settings.
+    omniaShowNotifications: Boolean = true,
 ) {
     Column(modifier = modifier) {
         // 'Account settings' section
-        ManageAccountSection(
-            state = state,
-            onManageAccountClick = onManageAccountClick,
-            onLinkNewDeviceClick = onLinkNewDeviceClick,
-        )
-        OtherSettingsSection(
-            state = state,
-            onOpenNotificationSettings = onOpenNotificationSettings,
-            onSecureBackupClick = onSecureBackupClick,
-        )
-        // General section
-        GeneralSection(
-            state = state,
-            onModerationAndSafetyClick = onModerationAndSafetyClick,
-            onOpenRageShake = onOpenRageShake,
-            onSignOutClick = onSignOutClick,
-            onDeactivateClick = onDeactivateClick,
-        )
+        OmniaSettingsGroup {
+            ManageAccountSection(
+                state = state,
+                onManageAccountClick = onManageAccountClick,
+                onLinkNewDeviceClick = onLinkNewDeviceClick,
+            )
+            OtherSettingsSection(
+                state = state,
+                onOpenNotificationSettings = onOpenNotificationSettings,
+                onSecureBackupClick = onSecureBackupClick,
+                omniaShowNotifications = omniaShowNotifications,
+            )
+            // Omnia: moderation and problem reports share the encryption row's card.
+            GeneralSection(
+                state = state,
+                onModerationAndSafetyClick = onModerationAndSafetyClick,
+                onOpenRageShake = onOpenRageShake,
+            )
+        }
+        OmniaSettingsGroup {
+            SignOutSection(
+                state = state,
+                onSignOutClick = onSignOutClick,
+                onDeactivateClick = onDeactivateClick,
+            )
+        }
     }
 }
 
@@ -68,87 +77,113 @@ private fun ManageAccountSection(
     onManageAccountClick: (url: String) -> Unit,
     onLinkNewDeviceClick: () -> Unit,
 ) {
-    PreferenceCategory(
-        title = stringResource(CommonStrings.common_account_settings),
-        showTopDivider = false,
-    ) {
-        state.accountManagementUrl?.let { url ->
-            ListItem(
-                content = { Text(stringResource(id = CommonStrings.action_manage_account_and_devices)) },
-                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.UserProfile())),
-                trailingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.PopOut())),
-                onClick = { onManageAccountClick(url) },
-            )
-        }
-        if (state.showLinkNewDevice) {
-            ListItem(
-                content = { Text(stringResource(id = CommonStrings.common_link_new_device)) },
-                leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Devices())),
-                onClick = onLinkNewDeviceClick,
-            )
-        }
+    // Omnia: Telegram's look, rows in rounded cards with coloured icon tiles (OmniaSettingsStyle), no section titles.
+    // The card holds the account rows and the encryption row (OtherSettingsSection).
+    state.accountManagementUrl?.let { url ->
+        OmniaSettingsRow(
+            title = stringResource(id = OmniaR.string.omnia_settings_manage_account_title),
+            icon = CompoundIcons.UserProfile(),
+            color = OmniaSettingsStyle.Blue,
+            trailing = { Icon(imageVector = CompoundIcons.PopOut(), contentDescription = null, tint = ElementTheme.colors.iconSecondary) },
+            onClick = { onManageAccountClick(url) },
+        )
+    }
+    if (state.showLinkNewDevice) {
+        OmniaSettingsRow(
+            title = stringResource(id = OmniaR.string.omnia_settings_link_device_title),
+            summary = stringResource(OmniaR.string.omnia_settings_link_device_summary),
+            icon = CompoundIcons.Devices(),
+            color = OmniaSettingsStyle.Teal,
+            onClick = onLinkNewDeviceClick,
+        )
     }
 }
 
 @Composable
-private fun ColumnScope.OtherSettingsSection(
+private fun OtherSettingsSection(
     state: PreferencesAccountState,
     onOpenNotificationSettings: () -> Unit,
     onSecureBackupClick: () -> Unit,
+    omniaShowNotifications: Boolean,
 ) {
-    ListItem(
-        content = { Text(stringResource(id = R.string.screen_notification_settings_title)) },
-        leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Notifications())),
-        onClick = onOpenNotificationSettings,
-    )
+    if (omniaShowNotifications) {
+        OmniaSettingsRow(
+            title = stringResource(id = R.string.screen_notification_settings_title),
+            summary = stringResource(OmniaR.string.omnia_settings_notifications_summary),
+            icon = CompoundIcons.Notifications(),
+            color = OmniaSettingsStyle.Red,
+            onClick = onOpenNotificationSettings,
+        )
+    }
     if (state.showSecureBackup) {
-        ListItem(
-            content = { Text(stringResource(id = CommonStrings.common_encryption)) },
-            leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Key())),
-            trailingContent = ListItemContent.Badge.takeIf { state.showSecureBackupBadge },
+        OmniaSettingsRow(
+            title = stringResource(id = CommonStrings.common_encryption),
+            summary = stringResource(OmniaR.string.omnia_settings_encryption_summary),
+            icon = CompoundIcons.Key(),
+            color = OmniaSettingsStyle.Green,
+            trailing = if (state.showSecureBackupBadge) {
+                { OmniaSettingsBadge(text = stringResource(OmniaR.string.omnia_settings_encryption_action), critical = true) }
+            } else {
+                null
+            },
             onClick = onSecureBackupClick,
         )
     }
 }
 
 @Composable
-private fun ColumnScope.GeneralSection(
+private fun GeneralSection(
     state: PreferencesAccountState,
     onModerationAndSafetyClick: () -> Unit,
     onOpenRageShake: () -> Unit,
-    onSignOutClick: () -> Unit,
-    onDeactivateClick: () -> Unit,
 ) {
-    HorizontalDivider()
-    ListItem(
-        content = { Text(stringResource(id = CommonStrings.common_moderation_and_safety)) },
-        leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Admin())),
+    OmniaSettingsRow(
+        title = stringResource(id = OmniaR.string.omnia_settings_moderation_title),
+        summary = stringResource(OmniaR.string.omnia_settings_moderation_summary),
+        icon = CompoundIcons.Admin(),
+        color = OmniaSettingsStyle.DeepOrange,
         onClick = onModerationAndSafetyClick,
     )
 
     if (state.canReportBug) {
-        ListItem(
-            content = { Text(stringResource(id = CommonStrings.common_report_a_problem)) },
-            leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.ChatProblem())),
+        OmniaSettingsRow(
+            title = stringResource(id = OmniaR.string.omnia_settings_report_title),
+            summary = stringResource(OmniaR.string.omnia_settings_report_summary),
+            icon = CompoundIcons.ChatProblem(),
+            color = OmniaSettingsStyle.Grey,
             onClick = onOpenRageShake,
         )
     }
-    HorizontalDivider()
-    ListItem(
-        content = { Text(stringResource(id = CommonStrings.action_signout)) },
-        leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Close())),
-        style = ListItemStyle.Destructive,
+}
+
+// Omnia: sign out and delete account, in their own card.
+@Composable
+private fun SignOutSection(
+    state: PreferencesAccountState,
+    onSignOutClick: () -> Unit,
+    onDeactivateClick: () -> Unit,
+) {
+    OmniaSettingsRow(
+        title = stringResource(id = OmniaR.string.omnia_settings_signout_title),
+        icon = CompoundIcons.Close(),
+        color = OmniaSettingsStyle.Red,
+        destructive = true,
         onClick = onSignOutClick,
     )
-    if (state.canDeactivateAccount) {
-        ListItem(
-            content = { Text(stringResource(id = CommonStrings.action_delete_account)) },
-            leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Delete())),
-            style = ListItemStyle.Destructive,
+    // Omnia: no "Delete account": on omnia's single-user server it would delete the account and every bridge login with it.
+    if (state.canDeactivateAccount && !OMNIA_HIDES_DELETE_ACCOUNT) {
+        OmniaSettingsRow(
+            title = stringResource(id = OmniaR.string.omnia_settings_delete_account_title),
+            icon = CompoundIcons.Delete(),
+            color = OmniaSettingsStyle.Red,
+            destructive = true,
             onClick = onDeactivateClick,
         )
     }
 }
+
+// Omnia: see the "Delete account" row above.
+private const val OMNIA_HIDES_DELETE_ACCOUNT = true
 
 @PreviewsDayNight
 @Composable

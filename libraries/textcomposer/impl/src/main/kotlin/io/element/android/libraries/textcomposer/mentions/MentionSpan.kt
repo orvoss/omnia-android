@@ -55,6 +55,17 @@ class MentionSpan(
         private set
 
     /**
+     * Omnia: recolours the pill for a coloured message bubble (your own are purple), where the timeline's colours
+     * ([updateTheme]) would be a dark pill on purple. Call after [updateTheme].
+     */
+    fun omniaRecolor(textColor: Int, backgroundColor: Int) {
+        this.textColor = textColor
+        this.backgroundColor = backgroundColor
+        textPaint.color = textColor
+        backgroundPaint.color = backgroundColor
+    }
+
+    /**
      * Updates the visual properties of this span.
      */
     fun updateTheme(mentionSpanTheme: MentionSpanTheme) {

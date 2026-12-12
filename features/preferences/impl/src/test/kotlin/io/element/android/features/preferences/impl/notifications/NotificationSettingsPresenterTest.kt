@@ -9,6 +9,7 @@
 package io.element.android.features.preferences.impl.notifications
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.preferences.impl.notifications.omnia.OmniaNotificationsPresenter
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.ShowAllActivityInRoomListFeature
@@ -16,10 +17,16 @@ import io.element.android.libraries.featureflag.test.FakeFeatureFlagService
 import io.element.android.libraries.fullscreenintent.api.FullScreenIntentPermissionsState
 import io.element.android.libraries.fullscreenintent.api.aFullScreenIntentPermissionsState
 import io.element.android.libraries.matrix.api.MatrixClient
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.room.RoomNotificationMode
 import io.element.android.libraries.matrix.test.AN_EXCEPTION
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.notificationsettings.FakeNotificationSettingsService
+import io.element.android.libraries.omnia.OmniaMuteScheduler
+import io.element.android.libraries.omnia.OmniaMutedUntil
+import io.element.android.libraries.omnia.OmniaNetworkNotifications
+import io.element.android.libraries.omnia.OmniaRoomIndex
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.NotificationSound
 import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
@@ -1162,7 +1169,11 @@ class NotificationSettingsPresenterTest {
         soundDisplayNameResolver: FakeSoundDisplayNameResolver = FakeSoundDisplayNameResolver(),
         featureFlagService: FeatureFlagService = FakeFeatureFlagService(),
     ): NotificationSettingsPresenter {
-        val matrixClient = FakeMatrixClient(notificationSettingsService = notificationSettingsService)
+        val matrixClient = FakeMatrixClient(
+            notificationSettingsService = notificationSettingsService,
+            getAccountDataLambda = { Result.success(null) },
+            setAccountDataLambda = { _, _ -> Result.success(Unit) },
+        )
         return NotificationSettingsPresenter(
             notificationSettingsService = notificationSettingsService,
             userPushStoreFactory = FakeUserPushStoreFactory(),
@@ -1178,6 +1189,18 @@ class NotificationSettingsPresenterTest {
             sessionCoroutineScope = backgroundScope,
             featureFlagService = featureFlagService,
             dispatchers = testCoroutineDispatchers(useUnconfinedTestDispatcher = true),
+            omniaPresenter = OmniaNotificationsPresenter(
+                networkNotifications = OmniaNetworkNotifications(matrixClient, backgroundScope),
+                roomIndex = OmniaRoomIndex.None,
+                mutedUntil = OmniaMutedUntil(
+                    client = matrixClient,
+                    scheduler = object : OmniaMuteScheduler {
+                        override fun schedule(sessionId: SessionId, mutes: Map<RoomId, Long>) = Unit
+                    },
+                    sessionCoroutineScope = backgroundScope,
+                ),
+                matrixClient = matrixClient,
+            ),
         )
     }
 }

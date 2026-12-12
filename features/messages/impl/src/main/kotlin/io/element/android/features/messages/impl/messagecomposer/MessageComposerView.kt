@@ -58,6 +58,8 @@ internal fun MessageComposerView(
     state: MessageComposerState,
     voiceMessageState: VoiceMessageComposerState,
     modifier: Modifier = Modifier,
+    // Omnia: "RCS message" or "Text message" in a Google Messages chat.
+    omniaPlaceholder: String? = null,
 ) {
     val view = LocalView.current
     fun sendMessage() {
@@ -141,6 +143,7 @@ internal fun MessageComposerView(
         onError = ::onError,
         onTyping = ::onTyping,
         onSelectRichContent = ::sendUri,
+        omniaPlaceholder = omniaPlaceholder,
         onAddEmoji = onToggleEmojiPicker,
     )
 

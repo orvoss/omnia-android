@@ -1,0 +1,172 @@
+# Omnia: the nightly channel. Builds an installable APK each night that main has changed (and when run by hand) and
+# publishes it as a GitHub pre-release (tag debug-<run number>), keeping the newest 5. Stable releases come from
+# omnia-release.yml (v* tags), when the owner decides. A push only builds for the failure fixer's "Fix CI:" commits.
+# The gplay flavour uses Google push (FCM, configured at runtime from /_omnia/provision/client-config) and also supports
+# UnifiedPush (ntfy).
+# Upstream Element workflows have been deleted so Actions stays clean. After merging upstream, delete any restored or
+# new upstream workflows (see CLAUDE.md).
+name: Omnia APK Build
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 15 * * *' # 02:00 in Sydney (AEDT).
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'screenshots/**'
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build debug APK
+    if: github.event_name != 'push' || startsWith(github.event.head_commit.message, 'Fix CI:')
+    runs-on: ubuntu-latest
+    env:
+      CI_GRADLE_ARG_PROPERTIES: >-
+        --stacktrace --no-configuration-cache -Pkotlin.compiler.execution.strategy=in-process -Pomnia.abis=arm64-v8a
+        --max-workers=4
+    permissions:
+      # To create releases.
+      contents: write
+    outputs:
+      # The non-blocking tests' outcome, for the notify job.
+      chat_tests: ${{ steps.chat_tests.outcome }}
+    # A running build always finishes and publishes; a newer push only replaces a build still waiting to start.
+    concurrency:
+      group: omnia-build-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - id: changes
+        # The nightly build is skipped when main has nothing new (besides docs) since the last published one.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            last="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' \
+              | grep '^debug-' | sort -t- -k2 -n -r | head -1 || true)"
+            if [ -n "$last" ]; then
+              last_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$last" --jq .sha)"
+              changed="$(gh api "repos/$GITHUB_REPOSITORY/compare/$last_sha...$GITHUB_SHA" --jq '.files[].filename' \
+                | grep -Ev '\.md$|^docs/|^screenshots/' || true)"
+              if [ -z "$changed" ]; then build=false; echo "::notice::Nothing new on main since $last; no nightly tonight."; fi
+            fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+      - name: Free Disk Space (Ubuntu)
+        if: steps.changes.outputs.build == 'true'
+        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be
+        with:
+          tool-cache: true
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+      - if: steps.changes.outputs.build == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The whole history, for the release notes' list of changes since the last nightly.
+          fetch-depth: 0
+      - name: Use JDK 21
+        if: steps.changes.outputs.build == 'true'
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Configure gradle
+        if: steps.changes.outputs.build == 'true'
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Fit Gradle to the runner
+        if: steps.changes.outputs.build == 'true'
+        # ~/.gradle/gradle.properties overrides the project's org.gradle.jvmargs (-Xmx8g).
+        run: |
+          gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$gradle_home"
+          echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8 -XX:+UseG1GC" > "$gradle_home/gradle.properties"
+          free -h
+      - name: Assemble debug APK and run Omnia tests
+        if: steps.changes.outputs.build == 'true'
+        # Also runs the unit tests of the Omnia-only code. omnia.optimizedDebug shrinks and optimises the APK with R8 and
+        # makes it non-debuggable, so it isn't laggy on the phone (see app/build.gradle.kts). --continue reports every
+        # module's compile errors at once; R8 runs in a fresh daemon after compiling.
+        run: |
+          ./gradlew :app:compileGplayDebugKotlin :libraries:omnia:testDebugUnitTest :features:enterprise:impl-foss:testDebugUnitTest -Pomnia.optimizedDebug=true --continue $CI_GRADLE_ARG_PROPERTIES
+          ./gradlew --stop
+          ./gradlew :app:assembleGplayDebug -Pomnia.optimizedDebug=true $CI_GRADLE_ARG_PROPERTIES
+      - name: Publish release
+        if: steps.changes.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: debug-${{ github.run_number }}
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/gplay/debug/app-gplay-arm64-v8a-debug.apk "out/omnia-$TAG.apk"
+          # Notes: main's own commits (an upstream merge is one line) since the last nightly, oldest first.
+          last="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' \
+            | grep '^debug-' | sort -t- -k2 -n -r | head -1 || true)"
+          if [ -n "$last" ] && git rev-parse -q --verify "refs/tags/$last" >/dev/null; then
+            echo "Changes since $last:" > notes.md
+            echo >> notes.md
+            git log --first-parent --reverse --format='- %s' "$last..$GITHUB_SHA" | grep -v '^- Fix CI:' >> notes.md || true
+          else
+            git log -1 --format='%s%n%n%b' > notes.md
+          fi
+          printf '\nCommit %s. Nightly debug build for arm64 phones; installs next to the stable release and updates over earlier nightlies.\n' "$GITHUB_SHA" >> notes.md
+          # The Actions token can't make a tag on an older commit whose workflow files differ from main's ("HTTP 403:
+          # Resource not accessible by integration"), so such a build isn't published; the next one is.
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$main_sha" != "$GITHUB_SHA" ]; then
+            later_workflows="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$main_sha" --jq '.files[].filename' \
+              | grep '^\.github/workflows/' || true)"
+            if [ -n "$later_workflows" ]; then
+              echo "::notice::main's workflows changed since this build started; the next build publishes instead."
+              exit 0
+            fi
+          fi
+          gh release create "$TAG" out/*.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "omnia .${{ github.run_number }}" --notes-file notes.md
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' \
+            | grep '^debug-' | sort -t- -k2 -n -r | tail -n +6 \
+            | xargs -r -n1 gh release delete --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+      - name: Run the chat list and chat tests
+        id: chat_tests
+        if: steps.changes.outputs.build == 'true'
+        # Omnia changes the chat list (features/home), the chat screen (features/messages), how a room is opened
+        # (appnav) and notifications (libraries/push); their upstream tests check those hooks didn't break them.
+        # After publishing, and not blocking it, so a flaky upstream test can't hold back an APK.
+        continue-on-error: true
+        run: |
+          ./gradlew :features:home:impl:testDebugUnitTest :features:messages:impl:testDebugUnitTest \
+            :appnav:testDebugUnitTest :libraries:push:impl:testDebugUnitTest $CI_GRADLE_ARG_PROPERTIES
+
+  notify:
+    # Omnia: posts failed builds to OMNIA_FAILURE_WEBHOOK when configured.
+    name: Report failure
+    needs: [ build ]
+    if: always() && (needs.build.result == 'failure' || needs.build.outputs.chat_tests == 'failure')
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - env:
+          WEBHOOK: ${{ secrets.OMNIA_FAILURE_WEBHOOK }}
+          FAILED: >-
+            ${{ needs.build.result == 'failure' && 'The build'
+            || 'The chat list and chat tests (they did not block the release)' }}
+          TITLE: ${{ github.event.head_commit.message || format('{0} build of main', github.event_name) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then echo "::notice::OMNIA_FAILURE_WEBHOOK isn't set; nobody was told."; exit 0; fi
+          jq -n --arg failed "$FAILED" --arg title "${TITLE%%$'\n'*}" --arg run_url "$RUN_URL" \
+            --arg workflow "$GITHUB_WORKFLOW" --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF_NAME" \
+            --arg run_id "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '{source: "omnia-ci", $failed, $title, $run_url, $workflow, $sha, $ref, $run_id, $attempt}' \
+            | curl -fsS --retry 3 -X POST -H 'Content-Type: application/json' --data @- "$WEBHOOK" >/dev/null

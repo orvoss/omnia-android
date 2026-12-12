@@ -40,8 +40,10 @@ class DefaultShareIntentHandler(
     ): ShareIntentData? {
         val type = intent.resolveType(context) ?: return null
         val uris = getIncomingUris(intent, type)
+        // Omnia: keep the Direct Share conversation shortcut ID when the user tapped a chat in Android's share sheet.
+        val shortcutId = intent.getStringExtra(EXTRA_SHORTCUT_ID)?.takeIf { it.isNotBlank() }
         return when {
-            uris.isEmpty() && type == MimeTypes.PlainText -> handlePlainText(intent)
+            uris.isEmpty() && type == MimeTypes.PlainText -> handlePlainText(intent, shortcutId)
             uris.isNotEmpty() ||
                 type.isMimeTypeImage() ||
                 type.isMimeTypeVideo() ||
@@ -53,19 +55,25 @@ class DefaultShareIntentHandler(
                 ShareIntentData.Uris(
                     text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotEmpty() },
                     uris = uris,
+                    shortcutId = shortcutId,
                 )
             }
             else -> null
         }
     }
 
-    private fun handlePlainText(intent: Intent): ShareIntentData.PlainText? {
+    private fun handlePlainText(intent: Intent, shortcutId: String?): ShareIntentData.PlainText? {
         val content = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
         return if (content?.isNotEmpty() == true) {
-            ShareIntentData.PlainText(content)
+            ShareIntentData.PlainText(content, shortcutId = shortcutId)
         } else {
             null
         }
+    }
+
+    private companion object {
+        // Same value as ShortcutManagerCompat.EXTRA_SHORTCUT_ID / Intent.EXTRA_SHORTCUT_ID.
+        const val EXTRA_SHORTCUT_ID = "android.intent.extra.shortcut.ID"
     }
 
     /**

@@ -12,10 +12,15 @@ import dev.zacsweers.metro.Inject
 import io.element.android.features.location.api.Location
 import io.element.android.features.messages.impl.timeline.model.event.RtcNotificationState
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEventContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEventMutableContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemImageContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLegacyCallInviteContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLocationContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemNoticeContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemRtcNotificationContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemUnknownContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVideoContent
 import io.element.android.libraries.dateformatter.api.DateFormatter
 import io.element.android.libraries.dateformatter.api.DateFormatterMode
 import io.element.android.libraries.matrix.api.core.EventId
@@ -39,6 +44,11 @@ import io.element.android.libraries.matrix.api.timeline.item.event.StickerConten
 import io.element.android.libraries.matrix.api.timeline.item.event.UnableToDecryptContent
 import io.element.android.libraries.matrix.api.timeline.item.event.UnknownContent
 import io.element.android.libraries.matrix.api.timeline.item.event.getDisambiguatedDisplayName
+import io.element.android.libraries.omnia.OmniaKeptMessages
+import io.element.android.libraries.omnia.OmniaMessageVisibility
+import io.element.android.libraries.omnia.OmniaNetwork
+import io.element.android.libraries.omnia.omniaCallLogFromText
+import io.element.android.libraries.omnia.omniaCallLogIn
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.toolbox.api.strings.StringProvider
 
@@ -57,15 +67,66 @@ class TimelineItemContentFactory(
     private val sessionId: SessionId,
     private val dateFormatter: DateFormatter,
     private val stringProvider: StringProvider,
+    private val omniaKeptMessages: OmniaKeptMessages,
 ) {
     suspend fun create(eventTimelineItem: EventTimelineItem): TimelineItemEventContent {
         return create(
-            itemContent = eventTimelineItem.content,
+            itemContent = omniaKeptOrDeleted(eventTimelineItem),
             eventId = eventTimelineItem.eventId,
             isEditable = eventTimelineItem.isEditable,
             sender = eventTimelineItem.sender,
             senderProfile = eventTimelineItem.senderProfile,
-        )
+        ).omniaHidingBridgeEdit(eventTimelineItem).omniaCallLog(eventTimelineItem)
+    }
+
+    // Omnia: a Messenger or Instagram call notice carries the call's details (omniaCallLogIn); Instagram's own call
+    // texts ("x started an audio call", "Audio call ended") that the bridge didn't mark are read from the text.
+    private fun TimelineItemEventContent.omniaCallLog(item: EventTimelineItem): TimelineItemEventContent {
+        val fromMeta = OmniaNetwork.ofUser(item.sender) in META_NETWORKS
+        return when (this) {
+            is TimelineItemNoticeContent -> {
+                val call = omniaCallLogIn(item.timelineItemDebugInfoProvider().originalJson)
+                    ?: omniaCallLogFromText(body).takeIf { fromMeta || item.isOwn }
+                    ?: return this
+                copy(omniaCall = call)
+            }
+            is TimelineItemTextContent -> {
+                val call = omniaCallLogFromText(body).takeIf { fromMeta } ?: return this
+                TimelineItemNoticeContent(body, htmlDocument, formattedBody, isEdited, messageTree, omniaCall = call)
+            }
+            else -> this
+        }
+    }
+
+    /**
+     * Omnia: others' messages are kept on the phone as they're shown, and a deleted one is shown from its kept copy
+     * (marked as deleted by [TimelineItemEventFactory]), unless the user turned deleted messages off
+     * ([OmniaMessageVisibility.showDeletedAndHidden]).
+     */
+    private fun omniaKeptOrDeleted(item: EventTimelineItem): EventContent {
+        val content = item.content
+        val eventId = item.eventId
+        if (eventId == null || item.isOwn) return content
+        return when (content) {
+            is MessageContent -> content.also { omniaKeptMessages.keep(eventId, item.timestamp, it.type) }
+            is RedactedContent -> omniaKeptMessages.kept(eventId)?.takeIf { OmniaMessageVisibility.showDeletedAndHidden.value }?.let { type ->
+                MessageContent(body = "", inReplyTo = null, isEdited = false, threadInfo = content.threadInfo, type = type)
+            } ?: content
+            else -> content
+        }
+    }
+
+    // Omnia: a bridge's edit that only fills in media (a fetched Instagram reel, OmniaReelResolving) isn't shown as one.
+    private fun TimelineItemEventContent.omniaHidingBridgeEdit(item: EventTimelineItem): TimelineItemEventContent {
+        val edited = (this as? TimelineItemEventMutableContent)?.isEdited == true
+        if (!edited || (this !is TimelineItemVideoContent && this !is TimelineItemImageContent)) return this
+        val editJson = item.timelineItemDebugInfoProvider().latestEditedJson ?: return this
+        if (!OMNIA_DONT_RENDER_EDITED.containsMatchIn(editJson)) return this
+        return when (this) {
+            is TimelineItemVideoContent -> copy(isEdited = false)
+            is TimelineItemImageContent -> copy(isEdited = false)
+            else -> this
+        }
     }
 
     suspend fun create(
@@ -152,3 +213,8 @@ class TimelineItemContentFactory(
         }
     }
 }
+
+private val OMNIA_DONT_RENDER_EDITED = Regex(""""com\.beeper\.dont_render_edited"\s*:\s*true""")
+
+// Omnia: the networks whose calls are drawn as calls.
+private val META_NETWORKS = setOf(OmniaNetwork.Instagram, OmniaNetwork.Meta)
