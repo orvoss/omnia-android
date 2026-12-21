@@ -12,6 +12,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -45,6 +46,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.element.android.libraries.architecture.bindings
 import io.element.android.libraries.omnia.OmniaClipboardPayload
+import io.element.android.libraries.omnia.OmniaClipboardRead
 import io.element.android.libraries.omnia.OmniaClipboardRelay
 import io.element.android.libraries.omnia.OmniaClipboardStatus
 import io.element.android.libraries.omnia.OmniaRelay
@@ -72,6 +74,24 @@ internal fun isClipboardDenialLogLine(line: String, packageName: String): Boolea
     return line.contains("Denying clipboard access", ignoreCase = true) ||
         (line.contains("clipboard", ignoreCase = true) && line.contains("denied", ignoreCase = true))
 }
+
+/**
+ * How long to wait before capturing a copy detected at [now], or null when it was the one just captured (or received: writing
+ * it is a copy too), whose log lines come in a burst. Captures are [CAPTURE_COOLDOWN_MS] apart, so a copy within that of the
+ * last one is captured when it's over.
+ */
+internal fun clipboardCaptureDelay(now: Long, lastCaptureAt: Long, lastReceivedAt: Long): Long? {
+    val since = now - maxOf(lastCaptureAt, lastReceivedAt)
+    return when {
+        // The phone's clock was turned back.
+        since < 0 -> 0
+        since < CAPTURE_BURST_MS -> null
+        else -> (CAPTURE_COOLDOWN_MS - since).coerceAtLeast(0)
+    }
+}
+
+private const val CAPTURE_BURST_MS = 500L
+private const val CAPTURE_COOLDOWN_MS = 2_000L
 
 /**
  * Notification builders for Clipboard Sync's channels:
@@ -277,16 +297,22 @@ class OmniaClipboardService : Service() {
     @Volatile
     private var lastOverlayCaptureAtMs: Long = 0L
     private var activeOverlayView: View? = null
+    private var pendingClipJob: Job? = null
+
+    private val overlayCapture = Runnable {
+        // With omnia open, MainActivity reads the clipboard.
+        if (!OmniaClipboardRelay.isAppForeground) {
+            lastOverlayCaptureAtMs = System.currentTimeMillis()
+            captureClipboardViaOverlay()
+        }
+    }
 
     private val backgroundClipListener = ClipboardManager.OnPrimaryClipChangedListener {
         // Capture ClipData immediately, then read/zip/hash off the main thread.
         val clip = OmniaClipboardRelay.capturePrimaryClip(this) ?: return@OnPrimaryClipChangedListener
         val appContext = applicationContext
         serviceScope.launch {
-            val payload = OmniaClipboardRelay.readClipPayload(appContext, clip) ?: return@launch
-            if (!OmniaClipboardRelay.isAlreadySynced(payload)) {
-                relayPayloadInBackground(payload)
-            }
+            relayClipInBackground(appContext, clip)
         }
     }
 
@@ -454,16 +480,20 @@ class OmniaClipboardService : Service() {
             }
             clipboardListenerRegistered = false
         }
+        mainHandler.removeCallbacks(overlayCapture)
         mainHandler.post { removeActiveOverlay() }
     }
 
     private fun onBackgroundCopyDetected() {
         if (OmniaClipboardRelay.isAppForeground) return
-        val now = System.currentTimeMillis()
-        if (now - lastOverlayCaptureAtMs < CAPTURE_COOLDOWN_MS) return
-        if (now - OmniaClipboardRelay.lastReceivedAtMs < CAPTURE_COOLDOWN_MS) return
-        lastOverlayCaptureAtMs = now
-        mainHandler.post { captureClipboardViaOverlay() }
+        val wait = clipboardCaptureDelay(
+            now = System.currentTimeMillis(),
+            lastCaptureAt = lastOverlayCaptureAtMs,
+            lastReceivedAt = OmniaClipboardRelay.lastReceivedAtMs,
+        ) ?: return
+        // One capture for all the copies made meanwhile: it reads the newest.
+        mainHandler.removeCallbacks(overlayCapture)
+        mainHandler.postDelayed(overlayCapture, wait)
     }
 
     /**
@@ -486,10 +516,7 @@ class OmniaClipboardService : Service() {
                 if (clip != null) {
                     val appContext = applicationContext
                     serviceScope.launch {
-                        val payload = OmniaClipboardRelay.readClipPayload(appContext, clip) ?: return@launch
-                        if (!OmniaClipboardRelay.isAlreadySynced(payload)) {
-                            relayPayloadInBackground(payload)
-                        }
+                        relayClipInBackground(appContext, clip)
                     }
                 }
             }
@@ -528,6 +555,22 @@ class OmniaClipboardService : Service() {
         activeOverlayView = null
         runCatching {
             getSystemService(WindowManager::class.java)?.removeViewImmediate(view)
+        }
+    }
+
+    private fun relayClipInBackground(context: Context, clip: ClipData) {
+        when (val read = OmniaClipboardRelay.readClip(context, clip)) {
+            is OmniaClipboardRead.Ready -> if (!OmniaClipboardRelay.isAlreadySynced(read.payload)) relayPayloadInBackground(read.payload)
+            is OmniaClipboardRead.TooLarge -> if (OmniaClipboardRelay.isSendEnabled(context) && OmniaClipboardRelay.shouldReportTooLarge(read.key)) {
+                val reason = OmniaClipboardRelay.errorMessage(context, read.result)
+                if (OmniaClipboardRelay.isAppForeground) {
+                    OmniaClipboardRelay.notifyFailed(reason)
+                } else {
+                    val toastText = "${context.getString(OmniaR.string.omnia_clipboard_relay_failed_title)}: $reason"
+                    mainHandler.post { Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show() }
+                }
+            }
+            OmniaClipboardRead.Nothing -> Unit
         }
     }
 
@@ -629,12 +672,27 @@ class OmniaClipboardService : Service() {
             OmniaClipboardRelay.status.collect { status ->
                 updateStatusNotification(status)
                 when (status) {
-                    is OmniaClipboardStatus.Error -> OmniaClipboardNotifications.showErrorAlert(this@OmniaClipboardService, status.reason)
+                    is OmniaClipboardStatus.Error -> {
+                        OmniaClipboardNotifications.showErrorAlert(this@OmniaClipboardService, status.reason)
+                        retryPendingClip()
+                    }
                     is OmniaClipboardStatus.Healthy -> {
                         consecutiveFailures = 0
                         OmniaClipboardNotifications.cancelAlert(this@OmniaClipboardService)
                     }
                 }
+            }
+        }
+    }
+
+    /** Tries a clip that couldn't be sent again after a while, without waiting for the network to change or the next health check. */
+    private fun retryPendingClip() {
+        if (pendingClipJob?.isActive == true) return
+        pendingClipJob = serviceScope.launch {
+            for (wait in PENDING_CLIP_RETRY_DELAYS_MS) {
+                delay(wait)
+                if (!OmniaClipboardRelay.hasPendingClip()) break
+                runHealthCheck(alertImmediately = false)
             }
         }
     }
@@ -658,7 +716,7 @@ class OmniaClipboardService : Service() {
         when (val result = OmniaRelay.checkHealth(session)) {
             OmniaRelayResult.Ok -> {
                 consecutiveFailures = 0
-                OmniaClipboardRelay.markHealthy(synced = false)
+                OmniaClipboardRelay.recover(this, session)
             }
             else -> {
                 consecutiveFailures++
@@ -673,7 +731,7 @@ class OmniaClipboardService : Service() {
         private const val HEALTH_CHECK_INTERVAL_MS = 10 * 60_000L
         private const val FAILURES_BEFORE_ALERT = 2
         private const val LOGCAT_FAILURES_BEFORE_ALERT = 3
-        private const val CAPTURE_COOLDOWN_MS = 2_000L
+        private val PENDING_CLIP_RETRY_DELAYS_MS = listOf(15_000L, 60_000L, 3 * 60_000L, 5 * 60_000L)
         private const val OVERLAY_FOCUS_TIMEOUT_MS = 500L
         private const val LOGCAT_RESTART_BACKOFF_MS = 15_000L
     }
@@ -713,9 +771,8 @@ class OmniaClipboardWatchdogWorker(
         }
         when (val result = OmniaRelay.checkHealth(session)) {
             OmniaRelayResult.Ok -> {
-                OmniaClipboardRelay.markHealthy(synced = false)
-                OmniaClipboardRelay.cancelErrorAlert(applicationContext)
-                OmniaClipboardRecoveryWorker.cancel(applicationContext)
+                OmniaClipboardRelay.recover(applicationContext, session)
+                if (!OmniaClipboardRelay.hasPendingClip()) OmniaClipboardRecoveryWorker.cancel(applicationContext)
             }
             else -> {
                 val reason = OmniaClipboardRelay.errorMessage(applicationContext, result)
@@ -750,7 +807,8 @@ class OmniaClipboardWatchdogWorker(
 
 /**
  * One-shot connectivity-constrained WorkManager job scheduled when an error occurs while [OmniaClipboardService] is not
- * running (always-on notification turned off), so the error icon auto-clears as soon as the network returns and the server answers.
+ * running (always-on notification turned off), so the error icon auto-clears, and a clip that couldn't be sent
+ * is sent, as soon as the network returns and the server answers.
  */
 class OmniaClipboardRecoveryWorker(
     context: Context,
@@ -763,10 +821,10 @@ class OmniaClipboardRecoveryWorker(
         val session = runCatching { applicationContext.bindings<OmniaCallRelayBindings>().sessionStore().getLatestSession() }.getOrNull()
             ?: return Result.success()
         if (OmniaRelay.checkHealth(session) is OmniaRelayResult.Ok) {
-            OmniaClipboardRelay.markHealthy(synced = false)
-            OmniaClipboardRelay.cancelErrorAlert(applicationContext)
+            OmniaClipboardRelay.recover(applicationContext, session)
         }
-        return Result.success()
+        // Again, with WorkManager's growing delays, while a clip still waits (at most OmniaPendingClip.MAX_AGE_MS).
+        return if (OmniaClipboardRelay.hasPendingClip()) Result.retry() else Result.success()
     }
 
     companion object {
@@ -848,7 +906,7 @@ class OmniaClipboardBootReceiver : BroadcastReceiver() {
  * Tiny transparent trampoline Activity launched from the Clipboard Sync notifications:
  * - [ACTION_SYNC_NOW]: briefly gains window focus to read the clipboard on Android 10+, relays it, and exits immediately.
  * - [ACTION_RESTART]: restarts [OmniaClipboardService] from a user-initiated notification tap.
- * - [ACTION_RETRY]: restarts [OmniaClipboardService] if needed, runs an immediate health check, and shows feedback.
+ * - [ACTION_RETRY]: restarts [OmniaClipboardService] if needed, runs an immediate health check, sends the clip that couldn't be sent, and shows feedback.
  */
 class OmniaClipboardSyncActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -885,10 +943,10 @@ class OmniaClipboardSyncActivity : Activity() {
                         reason
                     } else {
                         when (val result = OmniaRelay.checkHealth(session)) {
-                            OmniaRelayResult.Ok -> {
-                                OmniaClipboardRelay.markHealthy(synced = false)
-                                OmniaClipboardRelay.cancelErrorAlert(appContext)
-                                appContext.getString(OmniaR.string.omnia_clipboard_relay_working_again)
+                            OmniaRelayResult.Ok -> when (val sent = OmniaClipboardRelay.recover(appContext, session)) {
+                                null -> appContext.getString(OmniaR.string.omnia_clipboard_relay_working_again)
+                                OmniaRelayResult.Ok -> appContext.getString(OmniaR.string.omnia_clipboard_relay_synced)
+                                else -> OmniaClipboardRelay.errorMessage(appContext, sent)
                             }
                             else -> {
                                 val reason = OmniaClipboardRelay.errorMessage(appContext, result)
@@ -936,8 +994,11 @@ class OmniaClipboardSyncActivity : Activity() {
         }
         val appContext = applicationContext
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            val payload = OmniaClipboardRelay.readClipPayload(appContext, clip)
-            val toastMessage = if (payload == null) {
+            val read = OmniaClipboardRelay.readClip(appContext, clip)
+            val payload = (read as? OmniaClipboardRead.Ready)?.payload
+            val toastMessage = if (read is OmniaClipboardRead.TooLarge) {
+                OmniaClipboardRelay.errorMessage(appContext, read.result)
+            } else if (payload == null) {
                 appContext.getString(OmniaR.string.omnia_clipboard_relay_nothing_to_sync)
             } else if (OmniaClipboardRelay.isAlreadySynced(payload)) {
                 appContext.getString(OmniaR.string.omnia_clipboard_relay_already_synced)
@@ -1088,10 +1149,7 @@ class OmniaClipboardShareActivity : Activity() {
                         }
                     }
                 }
-                !sharedText.isNullOrBlank() -> OmniaClipboardPayload.Text(
-                    text = sharedText.take(OmniaRelay.MAX_CLIPBOARD_CHARS),
-                    sha256 = OmniaClipboardRelay.sha256Hex(sharedText.take(OmniaRelay.MAX_CLIPBOARD_CHARS)),
-                )
+                !sharedText.isNullOrBlank() -> OmniaClipboardPayload.Text(text = sharedText, sha256 = OmniaClipboardRelay.sha256Hex(sharedText))
                 else -> {
                     earlyToast = appContext.getString(OmniaR.string.omnia_clipboard_relay_nothing_to_sync)
                     null

@@ -58,6 +58,19 @@ class RoomListBaseRoomSummaryTest {
     }
 
     @Test
+    fun `an unread muted chat doesn't stand out, unless marked as unread`() {
+        assertThat(createRoomListRoomSummary(numberOfUnreadMessages = 1).omniaStandsOut).isTrue()
+        val muted = createRoomListRoomSummary(
+            numberOfUnreadMessages = 1,
+            numberOfUnreadNotifications = 1,
+            userDefinedNotificationMode = RoomNotificationMode.MUTE,
+        )
+        assertThat(muted.omniaStandsOut).isFalse()
+        assertThat(muted.copy(isMarkedUnread = true).omniaStandsOut).isTrue()
+        assertThat(createRoomListRoomSummary().omniaStandsOut).isFalse()
+    }
+
+    @Test
     fun `test isMarkedUnread set to true`() {
         val sut = createRoomListRoomSummary(
             isMarkedUnread = true,

@@ -182,8 +182,8 @@ internal fun RoomSummaryRow(
                         timestamp = room.timestamp,
                         isHighlighted = room.isHighlighted,
                         dmUserStatus = room.dmUserStatus,
-                        // Omnia: unread chats stand out, like Beeper.
-                        isUnread = room.hasNewContent,
+                        // Omnia: unread chats stand out, like Beeper, but not muted ones.
+                        isUnread = room.omniaStandsOut,
                         reminderAt = room.omniaReminderAt,
                         folderExpanded = room.omniaFolder?.isExpanded,
                     )
@@ -534,10 +534,10 @@ private fun MessagePreviewAndIndicatorRow(
                         .weight(1f)
                         .clipToBounds(),
                     text = annotatedMessagePreview,
-                    // Omnia: an unread chat's message is brighter, like Beeper.
+                    // Omnia: an unread chat's message is brighter, like Beeper, unless the chat is muted.
                     color = when {
                         typing != null -> ElementTheme.colors.textActionAccent
-                        room.hasNewContent -> ElementTheme.colors.textPrimary
+                        room.omniaStandsOut -> ElementTheme.colors.textPrimary
                         else -> ElementTheme.colors.roomListRoomMessage
                     },
                     // Omnia: one 15sp line, like WhatsApp and Telegram.

@@ -272,7 +272,7 @@ private fun PinnedChat(
         Text(
             text = chat.name.orEmpty(),
             style = if (isUnread) ElementTheme.typography.fontBodySmMedium else ElementTheme.typography.fontBodySmRegular,
-            color = if (chat.hasNewContent) ElementTheme.colors.textPrimary else ElementTheme.colors.textSecondary,
+            color = if (isUnread) ElementTheme.colors.textPrimary else ElementTheme.colors.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
