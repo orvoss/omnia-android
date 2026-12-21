@@ -15,6 +15,12 @@ plugins {
 
 android {
     namespace = "io.element.android.libraries.omnia"
+    // Omnia: Robolectric tests (e.g. OmniaClipboardPendingTest) read the module's strings.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 setupDependencyInjection()
