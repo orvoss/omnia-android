@@ -83,6 +83,9 @@ data class RoomListRoomSummary(
         numberOfUnreadNotifications > 0 ||
         isMarkedUnread
 
+    // Omnia: whether the row looks unread (bold, bright preview, accent time): not a muted chat, unless the user marked it as unread.
+    val omniaStandsOut = hasNewContent && (userDefinedNotificationMode != RoomNotificationMode.MUTE || isMarkedUnread)
+
     fun toInviteData() = InviteData(
         roomId = roomId,
         roomName = name ?: roomId.value,
