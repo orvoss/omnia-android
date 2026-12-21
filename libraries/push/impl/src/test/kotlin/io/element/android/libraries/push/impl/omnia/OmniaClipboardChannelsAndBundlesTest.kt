@@ -49,7 +49,7 @@ class OmniaClipboardChannelsAndBundlesTest : RobolectricTest() {
     }
 
     @Test
-    fun `shared files are bundled into the cache folder and the bundle is deleted once sent`() = runTest {
+    fun `shared files are bundled into the cache folder and the bundle is deleted once done with`() = runTest {
         val files = (1..2).map { i -> File(context.filesDir, "shared$i.txt").apply { writeText("file $i") } }
         OmniaClipboardRelay.setFileSyncEnabled(context, true)
         val payload = OmniaClipboardRelay.packUrisAsZip(context, files.map(Uri::fromFile), maxBytes = 1024 * 1024)!!
@@ -57,9 +57,12 @@ class OmniaClipboardChannelsAndBundlesTest : RobolectricTest() {
         assertThat(bundle.parentFile).isEqualTo(OmniaClipboardRelay.zipCacheDir(context))
         assertThat(bundle.exists()).isTrue()
 
-        // Sending fails (no server here), and the bundle is still deleted.
-        val result = OmniaClipboardRelay.sendPayloadWithResult(context, aSessionData(), payload)
-        assertThat(result).isNotEqualTo(OmniaRelayResult.Ok)
+        // Sending fails (no server here): the bundle is kept to be sent again, and deleted once there's a newer clip.
+        val session = aSessionData().copy(homeserverUrl = "http://127.0.0.1:1")
+        val result = OmniaClipboardRelay.sendPayloadWithResult(context, session, payload)
+        assertThat(result).isEqualTo(OmniaRelayResult.Unreachable)
+        assertThat(bundle.exists()).isTrue()
+        OmniaClipboardRelay.markReceived("something newer")
         assertThat(bundle.exists()).isFalse()
     }
 

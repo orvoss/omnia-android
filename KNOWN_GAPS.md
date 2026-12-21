@@ -24,6 +24,9 @@ Nothing from groups B, C or D has been tested on a phone yet; only the unit test
   "Copy to other devices" Share target (single and multiple files), and a Recent Clipboard Items history (up to 8
   items with Copy/Save actions in Clipboard Sync settings). Clips marked sensitive by password managers
   (`EXTRA_IS_SENSITIVE`) are never synced. Incoming text and images are auto-written to the clipboard by default.
+  A clip over a limit says so and isn't sent. The newest clip that couldn't be sent is sent again once the server
+  answers, for up to 20 minutes; it's only kept in memory, so it's lost if Android stops omnia meanwhile. With automatic
+  capture, copies made within 2 seconds of each other are captured once (the newest).
 - **Notifications per network:** each network gets its own Android notification channel (Settings → Apps → Omnia →
   Notifications), made the first time that network notifies, starting with the normal message sound. Messages from
   Matrix users, and quiet notifications, use Element's channels. Hidden chats and silenced networks are also filtered

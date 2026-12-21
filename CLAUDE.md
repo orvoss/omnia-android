@@ -242,7 +242,7 @@ Marked with `// Omnia:` comments. Keep this list current.
   when unread, the badge marks it; no "Name:" before a message in a chat named after its sender,
   `RoomListRoomSummaryFactory.isNamedAfterSender`), and the list fades out behind the floating bottom bar
   (`OmniaBottomFade`, from `HomeView`); a new day's divider in a chat is a small grey pill (`TimelineItemDaySeparatorView`); the bottom bar is 44dp tall (32dp pill-shaped items, `OMNIA_BAR_HEIGHT`)
-  with round filter and search buttons its height; unread chats have a bold name and bright preview
+  with round filter and search buttons its height; unread chats, unless muted, have a bold name and bright preview
   (`RoomSummaryRow`).
 - Colours and chat style (Settings → App settings, `OmniaAppearanceDialog` in `libraries/omnia/OmniaAppearanceView.kt`,
   hooked into `PreferencesRootView`): accent, both bubbles, dark/light backgrounds and "Show message times", kept in
@@ -563,6 +563,12 @@ Marked with `// Omnia:` comments. Keep this list current.
   Receiving: `DefaultPushHandler` hands relay pushes to `OmniaRelayPushes` (`DefaultOmniaRelayPushes`: fetches the item,
   skips this device's own, shows "Mum is calling"/"Missed call from Mum" with Call back, channel `omnia_relayed_calls`).
   Formats in omnia-server's `docs/ACCOUNT_DATA.md` ("Device relay").
+- Clipboard Sync (`libraries/omnia/OmniaRelay.kt`'s `OmniaClipboardRelay`; `push/impl/omnia/OmniaClipboardService.kt`): the
+  newest clip that couldn't be sent waits in memory (`OmniaPendingClip`, 20 minutes, dropped by a newer copy or received
+  item) and `OmniaClipboardRelay.recover` sends it wherever the server is found to answer again (the service's health checks
+  and retries, the watchdog and recovery workers, the alert's Retry). `readClip` tells a clip over a limit
+  (`OmniaClipboardRead.TooLarge`) from an empty one. A copy made in the capture cooldown is captured when it ends
+  (`clipboardCaptureDelay`).
 - RCS or SMS: a Google Messages chat's feature set id ends in `.rcs` or `.sms` (`OmniaChatFeatures.textingProtocol`), and
   the composer's hint says "RCS message" or "Text message" like Google Messages (`messages/impl/omnia/OmniaTextingProtocol.kt`,
   passed as `MessageComposerView`/`TextComposer`'s `omniaPlaceholder`; `MarkdownTextInput` updates the hint when it changes).

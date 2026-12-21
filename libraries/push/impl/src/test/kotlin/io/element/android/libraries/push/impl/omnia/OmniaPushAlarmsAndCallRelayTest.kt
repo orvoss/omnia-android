@@ -252,6 +252,20 @@ class OmniaPushAlarmsAndCallRelayTest : RobolectricTest() {
     }
 
     @Test
+    fun `a copy soon after another is captured when the cooldown ends, not dropped`() {
+        val last = 100_000L
+        // The log lines of the copy just captured.
+        assertThat(clipboardCaptureDelay(now = last + 100, lastCaptureAt = last, lastReceivedAt = 0)).isNull()
+        assertThat(clipboardCaptureDelay(now = last + 700, lastCaptureAt = last, lastReceivedAt = 0)).isEqualTo(1_300)
+        assertThat(clipboardCaptureDelay(now = last + 5_000, lastCaptureAt = last, lastReceivedAt = 0)).isEqualTo(0)
+        // Text just received and written here, then a real copy.
+        assertThat(clipboardCaptureDelay(now = last + 100, lastCaptureAt = 0, lastReceivedAt = last)).isNull()
+        assertThat(clipboardCaptureDelay(now = last + 1_500, lastCaptureAt = 0, lastReceivedAt = last)).isEqualTo(500)
+        // The clock was turned back.
+        assertThat(clipboardCaptureDelay(now = last - 60_000, lastCaptureAt = last, lastReceivedAt = 0)).isEqualTo(0)
+    }
+
+    @Test
     fun `clipboard auto-copy and media sync default on, echo hash suppresses duplicates, and file names sanitize`() {
         val context = RuntimeEnvironment.getApplication()
         assertThat(OmniaClipboardRelay.isAutoCopyEnabled(context)).isTrue()

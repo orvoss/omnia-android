@@ -655,6 +655,7 @@
     <string name="omnia_clipboard_relay_send_disabled">Turn on Send Clipboard in omnia Settings first</string>
     <string name="omnia_clipboard_relay_too_large">Too large to sync (20 MB limit)</string>
     <string name="omnia_clipboard_relay_too_large_mb">Too large to sync (%1$d MB limit)</string>
+    <string name="omnia_clipboard_relay_too_long">Too long to sync (%1$,d character limit)</string>
     <string name="omnia_select_snooze">Snooze</string>
     <string name="omnia_settings_encryption_action">Verify</string>
     <string name="omnia_menu_more">More</string>

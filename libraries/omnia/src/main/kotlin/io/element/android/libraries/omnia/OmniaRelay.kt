@@ -105,6 +105,15 @@ sealed interface OmniaRelayResult {
     data object Ok : OmniaRelayResult
     data object Unreachable : OmniaRelayResult
     data class ServerError(val code: Int) : OmniaRelayResult
+
+    /** A text over [OmniaRelay.MAX_CLIPBOARD_CHARS]: nothing was sent. */
+    data object TextTooLong : OmniaRelayResult
+
+    /** The clip itself is over a limit: Clipboard Sync is fine, and sending it again can't help. */
+    val isTooLarge: Boolean get() = this is TextTooLong || (this is ServerError && code == 413)
+
+    /** Worth sending again later: the server couldn't be reached, or answered that it's busy or broken. */
+    val isRetryable: Boolean get() = this is Unreachable || (this is ServerError && (code == 408 || code == 429 || code >= 500))
 }
 
 /** Uploaded binary clipboard blob metadata returned by `POST /_omnia/provision/relay/blob`. */
@@ -469,6 +478,17 @@ sealed interface OmniaClipboardPayload {
     }
 }
 
+/** What [OmniaClipboardRelay.readClip] found on the clipboard. */
+sealed interface OmniaClipboardRead {
+    data class Ready(val payload: OmniaClipboardPayload) : OmniaClipboardRead
+
+    /** Over a limit; [result] says which ([OmniaClipboardRelay.errorMessage]) and [key] tells this copy from others without its content. */
+    data class TooLarge(val result: OmniaRelayResult, val key: String) : OmniaClipboardRead
+
+    /** Empty, sensitive or unreadable. */
+    data object Nothing : OmniaClipboardRead
+}
+
 /** Whether a clipboard sync popup represents an item sent from this device, received from another device, or a sync error. */
 enum class OmniaClipboardDirection { Sent, Received, Failed }
 
@@ -566,6 +586,13 @@ object OmniaClipboardRelay {
     @Volatile
     private var inFlightHash: String? = null
 
+    /** The newest clip that couldn't be sent, for [recover]. */
+    private val pendingClip = OmniaPendingClip()
+
+    /** The last clip [shouldReportTooLarge] was asked about. */
+    @Volatile
+    private var lastTooLargeClip: String? = null
+
     fun hasReadLogsPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_LOGS) == PackageManager.PERMISSION_GRANTED
 
@@ -608,6 +635,7 @@ object OmniaClipboardRelay {
     fun setEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit { putBoolean(KEY_CLIPBOARD, enabled) }
         if (!enabled) {
+            pendingClip.drop()
             _status.value = OmniaClipboardStatus.Healthy()
             dismissPopup()
             OmniaClipboardHistoryStore.clear(context)
@@ -623,6 +651,7 @@ object OmniaClipboardRelay {
 
     fun setSendEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit { putBoolean(KEY_CLIPBOARD_SEND, enabled) }
+        if (!enabled) pendingClip.drop()
         if (isEnabled(context)) syncService(context)
     }
 
@@ -909,6 +938,7 @@ object OmniaClipboardRelay {
 
     /** Records text received from another device so our own clipboard listener doesn't echo it back. */
     fun markReceived(text: String) {
+        pendingClip.drop()
         lastSyncedText = text
         lastSyncedHash = sha256Hex(text)
         lastReceivedAtMs = System.currentTimeMillis()
@@ -916,6 +946,7 @@ object OmniaClipboardRelay {
 
     /** Records a received image/file hash so our own clipboard listener doesn't echo it back. */
     fun markReceivedHash(sha256: String) {
+        pendingClip.drop()
         if (sha256.isNotBlank()) {
             lastSyncedHash = sha256
         }
@@ -957,6 +988,7 @@ object OmniaClipboardRelay {
         } else {
             context.getString(R.string.omnia_clipboard_relay_error_server, result.code)
         }
+        OmniaRelayResult.TextTooLong -> context.getString(R.string.omnia_clipboard_relay_too_long, OmniaRelay.MAX_CLIPBOARD_CHARS)
     }
 
     fun notifySent(text: String) {
@@ -980,6 +1012,7 @@ object OmniaClipboardRelay {
         autoCopied: Boolean = false,
         context: Context? = null,
     ) {
+        pendingClip.drop()
         // Recent Clipboard Items keeps every received item, whether or not the app is in the foreground to show a popup.
         OmniaClipboardHistoryStore.record(
             context = context,
@@ -1210,27 +1243,67 @@ object OmniaClipboardRelay {
         sendWithResult(context, session, text) is OmniaRelayResult.Ok
 
     suspend fun sendWithResult(context: Context, session: SessionData, text: String): OmniaRelayResult {
-        if (text.isBlank() || text.length > OmniaRelay.MAX_CLIPBOARD_CHARS) return OmniaRelayResult.Ok
+        if (text.isBlank()) return OmniaRelayResult.Ok
         return sendPayloadWithResult(context, session, OmniaClipboardPayload.Text(text, sha256Hex(text)))
     }
 
-    /** Sends [payload]; a bundle's temporary file ([OmniaClipboardPayload.FilePayload.file]) is deleted afterwards, whatever happened. */
+    /**
+     * Sends [payload]. One that fails because the server can't be reached is kept in memory and sent again by [recover], until
+     * a newer clip is copied or received. A bundle's temporary file ([OmniaClipboardPayload.FilePayload.file]) is deleted
+     * afterwards, unless the bundle is kept.
+     */
     suspend fun sendPayloadWithResult(
         context: Context,
         session: SessionData,
         payload: OmniaClipboardPayload,
-    ): OmniaRelayResult = try {
-        sendPayload(context, session, payload)
-    } finally {
-        (payload as? OmniaClipboardPayload.FilePayload)?.file?.let { file ->
-            if (!file.delete() && file.exists()) Timber.w("Omnia relay: couldn't delete a sent bundle's temporary file")
+    ): OmniaRelayResult = sendAndCleanUp(context, session, payload, retryOf = null)
+
+    private suspend fun sendAndCleanUp(
+        context: Context,
+        session: SessionData,
+        payload: OmniaClipboardPayload,
+        retryOf: OmniaPendingClip.Held?,
+    ): OmniaRelayResult {
+        var kept = false
+        return try {
+            sendPayload(context, session, payload, retryOf, onKept = { kept = true })
+        } finally {
+            if (!kept) payload.deleteTemporaryFile()
         }
+    }
+
+    /** Whether a clip that couldn't be sent is waiting for [recover]. */
+    fun hasPendingClip(): Boolean = pendingClip.isHolding
+
+    /**
+     * Call once the server answers again: sends the clip that couldn't be sent, if there's still one, and clears the error.
+     * Null when nothing was waiting. When it fails again the error stays, without a new alert.
+     */
+    suspend fun recover(context: Context, session: SessionData): OmniaRelayResult? {
+        if (!isEnabled(context) || !isSendEnabled(context)) pendingClip.drop()
+        val result = pendingClip.take(session.userId)?.let { held ->
+            sendAndCleanUp(context, session, held.payload, retryOf = held)
+        }
+        if (result == null || result is OmniaRelayResult.Ok || result.isTooLarge) {
+            markHealthy(synced = false)
+            cancelErrorAlert(context)
+        }
+        return result
+    }
+
+    /** False when the clip [key] ([OmniaClipboardRead.TooLarge.key]) was already reported, as the app reads the clipboard each time it opens. */
+    fun shouldReportTooLarge(key: String): Boolean {
+        if (key == lastTooLargeClip) return false
+        lastTooLargeClip = key
+        return true
     }
 
     private suspend fun sendPayload(
         context: Context,
         session: SessionData,
         payload: OmniaClipboardPayload,
+        retryOf: OmniaPendingClip.Held?,
+        onKept: () -> Unit,
     ): OmniaRelayResult {
         hydrateLastSyncedHash(context)
         if (!isSendEnabled(context)) {
@@ -1248,10 +1321,14 @@ object OmniaClipboardRelay {
         if (isAlreadySynced(payload) || payload.sha256 == inFlightHash) {
             return OmniaRelayResult.Ok
         }
-        if (payload is OmniaClipboardPayload.Text &&
-            (payload.text.isBlank() || payload.text.length > OmniaRelay.MAX_CLIPBOARD_CHARS || payload.text == inFlightText)) {
-            return OmniaRelayResult.Ok
+        if (payload is OmniaClipboardPayload.Text) {
+            if (payload.text.isBlank() || payload.text == inFlightText) return OmniaRelayResult.Ok
+            if (payload.text.length > OmniaRelay.MAX_CLIPBOARD_CHARS) {
+                notifyFailed(errorMessage(context, OmniaRelayResult.TextTooLong))
+                return OmniaRelayResult.TextTooLong
+            }
         }
+        val generation = retryOf?.generation ?: pendingClip.startNew()
         inFlightHash = payload.sha256
         if (payload is OmniaClipboardPayload.Text) inFlightText = payload.text
         return try {
@@ -1307,7 +1384,18 @@ object OmniaClipboardRelay {
                         contentType = OmniaRelay.CLIPBOARD_TYPE_FILE,
                     )
                 }
+            } else if (result.isTooLarge) {
+                notifyFailed(errorMessage(context, result))
+            } else if (retryOf != null) {
+                if (result.isRetryable && pendingClip.hold(retryOf)) onKept()
+                // The first failure's alert is still there.
+                if (_status.value !is OmniaClipboardStatus.Error) markError(errorMessage(context, result))
             } else {
+                if (result.isRetryable &&
+                    pendingClip.hold(OmniaPendingClip.Held(payload, session.userId, generation, failedAt = System.currentTimeMillis()))
+                ) {
+                    onKept()
+                }
                 val reason = errorMessage(context, result)
                 markError(reason)
                 // When OmniaClipboardService is running, its observeStatus collector already posts the error alert.
@@ -1371,24 +1459,25 @@ object OmniaClipboardRelay {
     }
 
     /**
-     * Reads the primary clipboard (text, copied image URI, single file URI, or multiple URIs zipped into a bundle).
-     * Prefer calling [capturePrimaryClip] on the focused UI thread and [readClipPayload] on `Dispatchers.IO`.
+     * Resolves and reads text, image, file, or zipped multi-URI content from [clip] (from [capturePrimaryClip], on the focused
+     * UI thread). Call it on `Dispatchers.IO`.
      */
-    fun readClipboardContent(context: Context): OmniaClipboardPayload? {
-        val clip = capturePrimaryClip(context) ?: return null
-        return readClipPayload(context, clip)
-    }
-
-    /** Resolves and reads text, image, file, or zipped multi-URI content from [clip]. Safe to call on `Dispatchers.IO`. */
-    fun readClipPayload(context: Context, clip: ClipData): OmniaClipboardPayload? {
+    fun readClip(context: Context, clip: ClipData): OmniaClipboardRead {
         hydrateLastSyncedHash(context)
-        if (clip.itemCount <= 0 || isSensitive(clip.description)) return null
+        if (clip.itemCount <= 0 || isSensitive(clip.description)) return OmniaClipboardRead.Nothing
         val maxBytes = maxBlobSizeBytes(context)
+        var tooLarge = false
+        fun tooLargeClip(result: OmniaRelayResult, content: String): OmniaClipboardRead {
+            // When it was copied, so copying the same thing again is a new copy.
+            val copiedAt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) clip.description?.timestamp ?: 0L else 0L
+            return OmniaClipboardRead.TooLarge(result = result, key = "$copiedAt:${sha256Hex(content)}")
+        }
         val uris = (0 until clip.itemCount).mapNotNull { idx -> clip.getItemAt(idx)?.uri }
         if (uris.size > 1 && isFileSyncEnabled(context)) {
-            packUrisAsZip(context, uris, maxBytes)?.let { return it }
+            packUrisAsZip(context, uris, maxBytes, onTooLarge = { tooLarge = true })?.let { return OmniaClipboardRead.Ready(it) }
+            if (tooLarge) return tooLargeClip(OmniaRelayResult.ServerError(413), uris.joinToString("\n"))
         }
-        val item = clip.getItemAt(0) ?: return null
+        val item = clip.getItemAt(0) ?: return OmniaClipboardRead.Nothing
         val uri = item.uri
         if (uri != null) {
             val mime = resolveUriMime(context, uri, clip.description)
@@ -1396,14 +1485,17 @@ object OmniaClipboardRelay {
                 val isImage = mime.startsWith("image/")
                 val isFile = !isImage && item.text == null && !mime.startsWith("text/")
                 if ((isImage && isImageSyncEnabled(context)) || (isFile && isFileSyncEnabled(context))) {
-                    readUriPayload(context, uri, mime, maxBytes)?.let { return it }
+                    readUriPayload(context, uri, mime, maxBytes, onTooLarge = { tooLarge = true })?.let { return OmniaClipboardRead.Ready(it) }
+                    // Not its text instead, which would be the URI.
+                    if (tooLarge) return tooLargeClip(OmniaRelayResult.ServerError(413), uri.toString())
                 }
             }
         }
         val text = runCatching { item.coerceToText(context)?.toString() }.getOrNull()
-            ?.takeIf { it.isNotBlank() && it.length <= OmniaRelay.MAX_CLIPBOARD_CHARS }
-            ?: return null
-        return OmniaClipboardPayload.Text(text, sha256Hex(text))
+            ?.takeIf { it.isNotBlank() }
+            ?: return OmniaClipboardRead.Nothing
+        if (text.length > OmniaRelay.MAX_CLIPBOARD_CHARS) return tooLargeClip(OmniaRelayResult.TextTooLong, text)
+        return OmniaClipboardRead.Ready(OmniaClipboardPayload.Text(text, sha256Hex(text)))
     }
 
     /** Reads a shared image or file [uri] (from Android's Share menu) into a relay payload, or null if unreadable/too large. */
@@ -1435,6 +1527,7 @@ object OmniaClipboardRelay {
         uris: List<Uri>,
         maxBytes: Int = maxBlobSizeBytes(context),
         isImageBundle: Boolean = false,
+        onTooLarge: () -> Unit = {},
     ): OmniaClipboardPayload.FilePayload? {
         val entries = uris.map { uri ->
             OmniaZipSource(
@@ -1442,7 +1535,7 @@ object OmniaClipboardRelay {
                 open = { context.contentResolver.openInputStream(uri) },
             )
         }
-        return packStreamsAsZipFile(zipCacheDir(context), entries, maxBytes, isImageBundle)
+        return packStreamsAsZipFile(zipCacheDir(context), entries, maxBytes, isImageBundle, onTooLarge = onTooLarge)
     }
 
     /** Where [packUrisAsZip] packs its bundles. */
@@ -1459,6 +1552,7 @@ object OmniaClipboardRelay {
         maxBytes: Int,
         isImageBundle: Boolean = false,
         now: Long = System.currentTimeMillis(),
+        onTooLarge: () -> Unit = {},
     ): OmniaClipboardPayload.FilePayload? {
         val limit = maxBytes.coerceIn(1, OmniaRelay.MAX_CLIPBOARD_BLOB_BYTES)
         if (entries.isEmpty()) return null
@@ -1487,18 +1581,25 @@ object OmniaClipboardRelay {
                                 val read = input.read(buffer)
                                 if (read <= 0) break
                                 totalRaw += read
-                                if (totalRaw > maxRaw || counted.count > limit) return@runCatching false
+                                if (totalRaw > maxRaw || counted.count > limit) {
+                                    onTooLarge()
+                                    return@runCatching false
+                                }
                                 zip.write(buffer, 0, read)
                             }
                         }
                         zip.closeEntry()
-                        if (counted.count > limit) return@runCatching false
+                        if (counted.count > limit) {
+                            onTooLarge()
+                            return@runCatching false
+                        }
                     }
                 }
                 true
             }.getOrDefault(false)
             if (!ok) return null
             val length = target.length()
+            if (length > limit) onTooLarge()
             if (length <= 0L || length > limit) return null
             val count = bounded.size
             keep = true
@@ -1572,9 +1673,15 @@ object OmniaClipboardRelay {
         return null
     }
 
-    private fun readUriPayload(context: Context, uri: Uri, mime: String, maxBytes: Int): OmniaClipboardPayload? {
+    private fun readUriPayload(
+        context: Context,
+        uri: Uri,
+        mime: String,
+        maxBytes: Int,
+        onTooLarge: () -> Unit = {},
+    ): OmniaClipboardPayload? {
         val limit = maxBytes.coerceIn(1, OmniaRelay.MAX_CLIPBOARD_BLOB_BYTES)
-        val bytes = readBoundedBytes(context, uri, limit) ?: return null
+        val bytes = readBoundedBytes(context, uri, limit, onTooLarge = onTooLarge) ?: return null
         val name = queryDisplayName(context, uri) ?: sanitizeFileName(null, mime)
         val sha256 = sha256Hex(bytes)
         return if (mime.startsWith("image/")) {
@@ -1584,7 +1691,13 @@ object OmniaClipboardRelay {
         }
     }
 
-    private fun readBoundedBytes(context: Context, uri: Uri, maxBytes: Int, allowEmpty: Boolean = false): ByteArray? = runCatching {
+    private fun readBoundedBytes(
+        context: Context,
+        uri: Uri,
+        maxBytes: Int,
+        allowEmpty: Boolean = false,
+        onTooLarge: () -> Unit = {},
+    ): ByteArray? = runCatching {
         context.contentResolver.openInputStream(uri)?.use { input ->
             val out = ByteArrayOutputStream()
             val buffer = ByteArray(32 * 1024)
@@ -1593,7 +1706,10 @@ object OmniaClipboardRelay {
                 val read = input.read(buffer)
                 if (read <= 0) break
                 total += read
-                if (total > maxBytes) return null
+                if (total > maxBytes) {
+                    onTooLarge()
+                    return null
+                }
                 out.write(buffer, 0, read)
             }
             val result = out.toByteArray()
@@ -1613,7 +1729,14 @@ object OmniaClipboardRelay {
         val appContext = context.applicationContext
         val clip = capturePrimaryClip(context) ?: return
         scope.launch(Dispatchers.IO) {
-            val payload = readClipPayload(appContext, clip) ?: return@launch
+            val payload = when (val read = readClip(appContext, clip)) {
+                is OmniaClipboardRead.Ready -> read.payload
+                is OmniaClipboardRead.TooLarge -> {
+                    if (shouldReportTooLarge(read.key)) notifyFailed(errorMessage(appContext, read.result))
+                    return@launch
+                }
+                OmniaClipboardRead.Nothing -> return@launch
+            }
             if (isAlreadySynced(payload) || payload.sha256 == inFlightHash) return@launch
             val session = sessionStore.getLatestSession()
             if (session == null) {
