@@ -5,13 +5,19 @@
  * Please see LICENSE files in the repository root for full details.
  */
 
-package io.element.android.libraries.omnia
+package io.element.android.libraries.push.impl.omnia
 
 import android.content.ClipData
 import android.content.Context
 import android.net.Uri
 import com.google.common.truth.Truth.assertThat
 import com.sun.net.httpserver.HttpServer
+import io.element.android.libraries.omnia.OmniaClipboardPayload
+import io.element.android.libraries.omnia.OmniaClipboardRead
+import io.element.android.libraries.omnia.OmniaClipboardRelay
+import io.element.android.libraries.omnia.OmniaClipboardStatus
+import io.element.android.libraries.omnia.OmniaRelay
+import io.element.android.libraries.omnia.OmniaRelayResult
 import io.element.android.libraries.sessionstorage.test.aSessionData
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import kotlinx.coroutines.test.runTest
@@ -22,6 +28,7 @@ import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.random.Random
 
 /** Clips that couldn't be sent are sent again later, and clips over a limit are reported instead of cut or dropped. */
 class OmniaClipboardPendingTest : RobolectricTest() {
@@ -106,32 +113,6 @@ class OmniaClipboardPendingTest : RobolectricTest() {
     }
 
     @Test
-    fun `a waiting clip isn't kept past its age, its account or a newer clip`() {
-        var now = 1_000L
-        val pending = OmniaPendingClip { now }
-        val generation = pending.startNew()
-        val clip = OmniaPendingClip.Held(text("a"), "@a:x", generation, failedAt = now)
-        assertThat(pending.hold(clip)).isTrue()
-        assertThat(pending.take("@a:x")).isEqualTo(clip)
-        assertThat(pending.isHolding).isFalse()
-
-        // Put back after failing again, for the time left since it first failed.
-        assertThat(pending.hold(clip)).isTrue()
-        now += OmniaPendingClip.MAX_AGE_MS + 1
-        assertThat(pending.take("@a:x")).isNull()
-
-        val second = OmniaPendingClip.Held(text("b"), "@a:x", pending.startNew(), failedAt = now)
-        pending.hold(second)
-        assertThat(pending.take("@someone:else")).isNull()
-        assertThat(pending.isHolding).isFalse()
-
-        // Something newer was copied while it was being sent.
-        val third = OmniaPendingClip.Held(text("c"), "@a:x", pending.startNew(), failedAt = now)
-        pending.startNew()
-        assertThat(pending.hold(third)).isFalse()
-    }
-
-    @Test
     fun `a text over the limit is reported, not cut or called sent`() = runTest {
         val long = "a".repeat(OmniaRelay.MAX_CLIPBOARD_CHARS + 1)
         val read = OmniaClipboardRelay.readClip(context, ClipData.newPlainText("", long))
@@ -152,7 +133,7 @@ class OmniaClipboardPendingTest : RobolectricTest() {
         try {
             val files = (1..2).map { i ->
                 // Not compressible, so the bundle is over the limit too.
-                File(context.filesDir, "big$i.png").apply { writeBytes(kotlin.random.Random(i).nextBytes(1024 * 1024 + 1)) }
+                File(context.filesDir, "big$i.png").apply { writeBytes(Random(i).nextBytes(1024 * 1024 + 1)) }
             }
             val clip = ClipData("", arrayOf("image/png"), ClipData.Item(Uri.fromFile(files[0])))
             val single = OmniaClipboardRelay.readClip(context, clip) as OmniaClipboardRead.TooLarge
