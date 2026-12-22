@@ -69,6 +69,10 @@ data class RoomListRoomSummary(
     val omniaReminderAt: Long? = null,
     // Omnia: the verification code in the latest message, if it is one: the chat is in the Codes list, not the inbox.
     val omniaCode: String? = null,
+    // Omnia: that code comes from a business or a service, not a person, so the chat is in Codes even if the user wrote in it.
+    val omniaCodeIsAutomated: Boolean = false,
+    // Omnia: the latest message is the user's own.
+    val omniaLatestIsOwn: Boolean = false,
     // Omnia: a one-to-one chat (a DM, or a bridged chat with one person and the bridge bot), for the People list.
     val omniaIsPerson: Boolean = false,
     // Omnia: in the People list, the person's chats on each network (newest first), when there's more than this one.

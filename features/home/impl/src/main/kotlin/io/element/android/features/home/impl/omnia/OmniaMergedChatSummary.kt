@@ -23,6 +23,7 @@ internal fun RoomListRoomSummary.mergedWith(rooms: List<RoomListRoomSummary>): R
         isMarkedUnread = rooms.any { it.isMarkedUnread },
         timestamp = latest.timestamp,
         latestEvent = latest.latestEvent,
+        omniaLatestIsOwn = latest.omniaLatestIsOwn,
         latestEventTimestamp = latest.latestEventTimestamp,
         network = latest.network ?: network,
         mergedRoomIds = rooms.map { it.roomId }.filter { it != roomId }.toImmutableList(),

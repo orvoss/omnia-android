@@ -102,6 +102,7 @@ class RoomListRoomSummaryFactory(
                 is LatestEventValue.Local, is LatestEventValue.RoomInvite -> true
                 LatestEventValue.None -> false
             },
+            omniaLatestIsOwn = (roomSummary.latestEvent as? LatestEventValue.Remote)?.isOwn == true,
             isLowPriority = roomInfo.isLowPriority,
             omniaIsPerson = roomInfo.hasOnlyTwoMembers() && !roomInfo.isSpace &&
                 !(roomInfo.heroes.isNotEmpty() && roomInfo.heroes.all { OmniaNetwork.isBridgeBot(it.userId) }),

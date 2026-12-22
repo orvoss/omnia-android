@@ -11,6 +11,8 @@ package io.element.android.features.home.impl.datasource
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import io.element.android.features.home.impl.FakeDateTimeObserver
+import io.element.android.features.home.impl.model.LatestEvent
+import io.element.android.features.home.impl.model.aRoomListRoomSummary
 import io.element.android.features.home.impl.omnia.InMemoryOmniaMessageTimes
 import io.element.android.features.home.impl.omnia.NoOmniaTranslations
 import io.element.android.features.home.impl.omnia.OMNIA_ROOM_PAGE
@@ -362,6 +364,37 @@ class RoomListDataSourceTest {
     }
 
     @Test
+    fun `a business's code is only in Codes, a real person's chat stays in the inbox`() = runTest {
+        val sentIn = object : OmniaChatsSentIn {
+            override val changes = MutableStateFlow(0)
+            override fun hasSent(roomId: RoomId, latestEventTime: Long?) = roomId.value != "!new:s"
+        }
+        val omniaFilter = OmniaRoomListFilter()
+        val omnia = createRoomListDataSource(omniaFilter = omniaFilter, omniaChatsSentIn = sentIn).omnia
+        val otp = "Your Uber code is 482913. Never share it."
+        fun chat(id: String, name: String, text: String) = aRoomListRoomSummary(id = "!$id:s", name = name, latestEvent = LatestEvent.Synced(text))
+            .copy(omniaIsPerson = true, numberOfUnreadNotifications = 1)
+        val chats = listOf(
+            chat("wrote", "Uber", otp).copy(isLowPriority = true),
+            chat("pinned", "Uber", otp).copy(isFavorite = true),
+            chat("new", "Shop", "Your code is 4821"),
+            chat("friend", "Alice", "The door code is 4821"),
+            chat("friend-pinned", "Bob", "The door code is 4821").copy(isFavorite = true),
+            chat("group", "Uber", otp).copy(omniaIsPerson = false),
+            chat("own", "Uber", otp).copy(omniaLatestIsOwn = true),
+        )
+        fun shown(view: OmniaView): List<String> {
+            omniaFilter.showView(view)
+            return omnia.arrange(chats).map { it.roomId.value }
+        }
+        assertThat(shown(OmniaView.Inbox)).containsExactly("!friend:s", "!group:s", "!own:s")
+        assertThat(omnia.pinnedSummaries.value.map { it.roomId.value }).containsExactly("!friend-pinned:s")
+        assertThat(omnia.unreadCount.value).isEqualTo(4)
+        assertThat(shown(OmniaView.Codes)).containsExactly("!wrote:s", "!pinned:s", "!new:s")
+        assertThat(shown(OmniaView.LowPriority)).isEmpty()
+    }
+
+    @Test
     fun `gone rooms are left out of the chat list and invites are not queried as gone`() = runTest {
         val joinedA = aRoomSummary(info = aRoomInfo(id = A_ROOM_ID, name = "A"))
         val joinedB = aRoomSummary(info = aRoomInfo(id = A_ROOM_ID_2, name = "B"))
@@ -449,6 +482,7 @@ class RoomListDataSourceTest {
         omniaGoneRooms: OmniaGoneRooms = OmniaGoneRooms.None,
         omniaMessageTimes: OmniaMessageTimes = InMemoryOmniaMessageTimes(),
         omniaReminders: OmniaReminders = anOmniaReminders(),
+        omniaChatsSentIn: OmniaChatsSentIn = OmniaChatsSentIn.None,
     ) = RoomListDataSource(
         roomListService = roomListService,
         roomListRoomSummaryFactory = roomListRoomSummaryFactory,
@@ -475,7 +509,7 @@ class RoomListDataSourceTest {
             omniaRoomIndex = omniaRoomIndex,
             omniaGoneRooms = omniaGoneRooms,
             omniaTelegramExtras = OmniaTelegramExtras.None,
-            omniaChatsSentIn = OmniaChatsSentIn.None,
+            omniaChatsSentIn = omniaChatsSentIn,
             omniaTyping = OmniaChatListTyping.None,
         ),
     )

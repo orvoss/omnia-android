@@ -38,6 +38,18 @@ object OmniaVerificationCodes {
     }
 
     /**
+     * Whether [text], a verification message ([codeIn]) in the one-to-one chat named [chatName], comes from a business or
+     * a service and not from a person: the sender is a short code ("22395"), the message names the sender ("Your Uber code"
+     * from Uber), or it's worded like a one-time code. A best guess: a person's "the door code is 4821" isn't one.
+     */
+    fun isAutomated(chatName: String?, text: CharSequence): Boolean {
+        val name = chatName?.trim().orEmpty()
+        if (SHORT_CODE.matches(name)) return true
+        if (PERSONAL.containsMatchIn(text)) return false
+        return name.any(Char::isLetter) && text.contains("your $name ", ignoreCase = true) || ONE_TIME_CODE.containsMatchIn(text)
+    }
+
+    /**
      * Copies [code] to the clipboard, marked sensitive so the keyboard's and the system's previews don't show it.
      * Android 13 and up confirm a copy themselves; older versions get a toast.
      */
@@ -52,6 +64,24 @@ object OmniaVerificationCodes {
     }
 
     private const val MAX_LENGTH = 600
+
+    private val SHORT_CODE = Regex("""\d{3,6}""")
+
+    // Someone writing about a code themselves.
+    private val PERSONAL = Regex(
+        """\bmy\s+(?:\w+\s+){0,3}(?:code|pin|otp|password|passcode)\b|\b(?:can|could) you (?:send|give|tell)\b|\bdid you get\b|\bsend me\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // Wording people don't use for a door's or a parcel locker's code. omnia-windows has the same patterns.
+    private val ONE_TIME_CODE = Regex(
+        """\b(?:verification|account security|log[- ]?in|sign[- ]?in|authentication|one[- ]?time|single[- ]use|2fa|two[- ]factor)""" +
+            """\s+(?:code|pin|password|passcode)\b|\botp\b|""" +
+            """\b(?:not|don['’]?t|never)\s+(?:share|give|disclose|forward)\b|\b(?:expires?|valid)\s+(?:in|for|until)\b|""" +
+            """\bto verify (?:your|this|it)\b|\bverify your\b|\bG-\d{4,8}\b|\d\s+is your\b|""" +
+            """c[oó]digo de (?:verificaci|seguridad|acceso)|код подтверждения|验证码|認証|인증""",
+        RegexOption.IGNORE_CASE,
+    )
 
     private val DIGIT_RUN = Regex("""\d{3}""")
 

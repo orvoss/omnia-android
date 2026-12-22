@@ -154,8 +154,11 @@ Marked with `// Omnia:` comments. Keep this list current.
   App settings → Ad blocking (`OmniaAdBlockingDialog`, `PreferencesRootState.omniaAdSettings`/`omniaRecentlyHiddenAds`).
 - Verification codes (`libraries/omnia/OmniaVerificationCodes.kt`: `codeIn` finds a one-time code, a keyword plus a
   4-8 digit number, not promotions or postcodes; `copy` puts it on the clipboard marked sensitive): a chat whose latest
-  message is one (`RoomListRoomSummary.omniaCode`, set by `OmniaRoomListArranger`, cached per preview) leaves the inbox
-  for the Codes list (`OmniaView.Codes`, sync id `codes`) unless pinned, in a folder or the user has sent a message in it
+  message is one (`RoomListRoomSummary.omniaCode`, set by `OmniaRoomListArranger`, cached per preview; not the user's own)
+  is only in the Codes list (`OmniaView.Codes`, sync id `codes`; not the inbox, its unread count, pinned, folders or Low
+  priority), except a real conversation (owner, 2026-12-22): pinned, in a folder or the user has sent a message in it, and
+  the code isn't a business's (`OmniaVerificationCodes.isAutomated`, `omniaCodeIsAutomated`: a short code, "your <sender>",
+  one-time code wording; never a group or a chat merged across networks)
   (`omnia/OmniaChatsSentIn.kt`: the server's `/messages` filtered to the user as sender, answers kept in SharedPreferences
   `omnia_sent_in_*`; a "no" is asked again after a newer event), until a message that isn't a code;
   notifications are unchanged. Its row has a copy pill (`omnia/OmniaCodeChip.kt`, from `RoomSummaryRow`), and its

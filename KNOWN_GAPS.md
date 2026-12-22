@@ -120,11 +120,14 @@ Nothing from groups B, C or D has been tested on a phone yet; only the unit test
 - **Codes** (verification codes): a chat goes to the Codes list while its latest message looks like a one-time code
   (a word like "code", "OTP", "verify" or "PIN" and a 4-8 digit number); codes made of letters aren't found. Chats
   you've sent a message in (a double-puppeted one from a bridged app counts; one sent from the network's own app without
-  double puppeting doesn't), pinned chats and chats in a folder stay where they are. A chat is checked with one server
+  double puppeting doesn't), pinned chats and chats in a folder stay where they are, unless the code looks like a
+  business's: sent by a short code, naming its sender ("Your Uber code") or worded like a one-time code. That's a guess: a
+  friend forwarding a whole one-time code message goes to Codes until their next message, and a business with unusual
+  wording you've written to stays in the inbox. A chat is checked with one server
   request when it first gets a code (and again after a newer one, if you hadn't written), and is in Codes until the
   answer comes. Notifications are unchanged, with a "Copy" button; the code isn't marked as read when
   copied. The inbox's room window still counts these chats, so a page can show a few fewer than 150. omnia-windows
-  doesn't have the Codes list yet (its bottom bar keeps the `codes` id).
+  has the same rules.
 - **Network badges:** the network comes from the server's room map (the bridge's own `m.bridge` state), else from the
   room's creator or members (sliding sync doesn't fetch `m.bridge`). The map is rewritten at most every 2 minutes, so a
   brand-new chat may take that long to get a badge if its members don't show the network.

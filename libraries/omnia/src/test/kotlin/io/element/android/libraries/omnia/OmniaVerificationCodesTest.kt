@@ -40,4 +40,21 @@ class OmniaVerificationCodesTest {
         assertThat(code("I wrote some code today")).isNull()
         assertThat(code(null)).isNull()
     }
+
+    @Test
+    fun `tells a business from a person`() {
+        fun automated(name: String, text: String) = OmniaVerificationCodes.isAutomated(name, text)
+        assertThat(automated("22395", "Your code is 4821")).isTrue()
+        assertThat(automated("Uber", "Your Uber code is 4821")).isTrue()
+        assertThat(automated("Google", "G-482913 is your Google verification code.")).isTrue()
+        assertThat(automated("Telegram", "Login code: 52814. Do not give this code to anyone")).isTrue()
+        assertThat(automated("CommBank", "Your NetBank code is 48291736. Never share it.")).isTrue()
+        assertThat(automated("+61 400 000 000", "Use 739 201 to verify your account")).isTrue()
+        assertThat(automated("Банк", "Ваш код подтверждения: 4821")).isTrue()
+        assertThat(automated("Alice", "The door code is 4821")).isFalse()
+        assertThat(automated("Alice", "Your locker pin is 4821")).isFalse()
+        assertThat(automated("Alice", "my verification code is 482913")).isFalse()
+        assertThat(automated("Alice", "Can you send me the login code? It ends in 4821")).isFalse()
+        assertThat(automated("+61 400 000 000", "Gate code 4821")).isFalse()
+    }
 }

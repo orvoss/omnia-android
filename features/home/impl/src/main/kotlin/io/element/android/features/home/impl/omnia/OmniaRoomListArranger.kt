@@ -366,18 +366,17 @@ class OmniaRoomListArranger(
         fun RoomListRoomSummary.isTuckedGroup() = linkedGroups[roomId]?.let { it in listedRooms } == true &&
             !isFavorite && roomId !in inFolders
 
-        // A chat whose latest message is a verification code is in Codes, not the inbox, unless the user wrote in it
-        // (a real conversation). The next message that isn't a code brings it back.
-        fun RoomListRoomSummary.isInCodes() = omniaCode != null && roomIds().none { omniaChatsSentIn.hasSent(it, latestEventTimestamp) }
-        _unreadCount.value = summaries
-            // A tucked discussion group's unreads show on the channel's Discuss button, and WhatsApp statuses show as Stories.
-            .filterNot { hiddenIndex.isHidden(listOf(it.roomId)) || it.isTuckedGroup() || it.isOmniaWhatsAppStatusRoom() }
-            .sumOf { it.numberOfUnreadNotifications }
-            .toInt()
+        // A chat whose latest message is a verification code is only in Codes, unless it looks like a real conversation:
+        // the user wrote in it, pinned it or put it in a folder, and the code isn't a business's or a service's (owner,
+        // 2026-12-22). The next message that isn't a code brings it back.
+        fun RoomListRoomSummary.isInCodes() = omniaCode != null && (
+            omniaCodeIsAutomated ||
+                !isFavorite && roomIds().none { it in inFolders || omniaChatsSentIn.hasSent(it, latestEventTimestamp) }
+            )
         val now = System.currentTimeMillis()
         // Snoozed chats: left out until their time, then back at the top marked unread until read.
         val snoozed = HashSet<RoomId>()
-        val chats = summaries
+        val allChats = summaries
             .map { it.withMessageTime() }
             .combinedByMergedChats(omniaMergedChats.chats.value, { it.roomId }) { main, rooms -> main.mergedWith(rooms) }
             .map { merged ->
@@ -396,12 +395,22 @@ class OmniaRoomListArranger(
                 val isArchived = OmniaArchive.isHidden(archivedAt, summary.latestEventTimestamp)
                 val reminderAt = summary.roomIds().mapNotNull { reminders[it]?.at }.minOrNull()
                 val code = summary.verificationCode()
-                if (summary.isArchived == isArchived && summary.omniaReminderAt == reminderAt && summary.omniaCode == code) {
+                val isAutomated = code != null && summary.isCodeAutomated()
+                if (summary.isArchived == isArchived && summary.omniaReminderAt == reminderAt && summary.omniaCode == code &&
+                    summary.omniaCodeIsAutomated == isAutomated) {
                     summary
                 } else {
-                    summary.copy(isArchived = isArchived, omniaReminderAt = reminderAt, omniaCode = code)
+                    summary.copy(isArchived = isArchived, omniaReminderAt = reminderAt, omniaCode = code, omniaCodeIsAutomated = isAutomated)
                 }
             }
+        val codeRooms = allChats.filter { it.isInCodes() }.flatMapTo(HashSet()) { it.roomIds() }
+        _unreadCount.value = summaries
+            // A tucked discussion group's unreads show on the channel's Discuss button, WhatsApp statuses show as Stories,
+            // and chats in Codes aren't in the inbox.
+            .filterNot { hiddenIndex.isHidden(listOf(it.roomId)) || it.isTuckedGroup() || it.isOmniaWhatsAppStatusRoom() || it.roomId in codeRooms }
+            .sumOf { it.numberOfUnreadNotifications }
+            .toInt()
+        val chats = allChats
             .withChatOverrides(chatOverrides)
             .filter { network == null || it.network == network || network in it.mergedNetworks }
         val shown = when {
@@ -418,14 +427,14 @@ class OmniaRoomListArranger(
                     .map { it.first }
             }
             openFolder != null -> chats.filter { chat ->
-                !chat.isArchived && chat.roomId !in snoozed && chat.roomIds().any { it in openFolderRooms.orEmpty() }
+                !chat.isArchived && chat.roomId !in snoozed && chat.roomIds().any { it in openFolderRooms.orEmpty() } && chat.roomId !in codeRooms
             }
             // Hidden chats and folders only show here, archived or not.
             view == OmniaView.Hidden -> chats
                 .filter { hiddenIndex.isHidden(it.roomIds()) }
                 .groupedIntoFolders(folders, { it.roomIds() }, ::summarizeFolder)
             // Chats whose latest message is a verification code (they're left out of the inbox).
-            view == OmniaView.Codes -> chats.filter { it.isInCodes() && !it.isArchived && !hiddenIndex.isHidden(it.roomIds()) }
+            view == OmniaView.Codes -> chats.filter { it.roomId in codeRooms && !it.isArchived && !hiddenIndex.isHidden(it.roomIds()) }
             // One entry per person, their chats on every network together.
             view == OmniaView.People -> chats
                 .filter {
@@ -436,15 +445,15 @@ class OmniaRoomListArranger(
             view == OmniaView.Requests -> chats.filter { it.displayType == RoomSummaryDisplayType.INVITE && !hiddenIndex.isHidden(it.roomIds()) }
             view == OmniaView.LowPriority -> chats.filter {
                 it.isLowPriority && !it.isArchived && it.roomId !in snoozed && !hiddenIndex.isHidden(it.roomIds()) && !it.isTuckedGroup() &&
-                    !it.isOmniaWhatsAppStatusRoom()
+                    !it.isOmniaWhatsAppStatusRoom() && it.roomId !in codeRooms
             }
             else -> chats
                 // The WhatsApp status chat shows as Stories in the WhatsApp space instead (still found by search).
                 .filter { chat ->
                     chat.isArchived == archivedOnly && chat.roomId !in snoozed && !hiddenIndex.isHidden(chat.roomIds()) && !chat.isTuckedGroup() &&
                         !chat.isOmniaWhatsAppStatusRoom() &&
-                        // A chat in Codes is left out, unless the user pinned it or put it in a folder.
-                        (view != OmniaView.Inbox || chat.isFavorite || chat.roomIds().any { it in inFolders } || !chat.isInCodes()) &&
+                        // A chat in Codes is only there.
+                        (view != OmniaView.Inbox || chat.roomId !in codeRooms) &&
                         // With the room window on, a chat older than its last one waits for its page (pinned, unread and invites stay).
                         (
                             window == null || view != OmniaView.Inbox || network != null || chat.isFavorite || chat.hasNewContent ||
@@ -579,12 +588,17 @@ class OmniaRoomListArranger(
     }
 
     private fun RoomListRoomSummary.verificationCode(): String? {
-        if (displayType != RoomSummaryDisplayType.ROOM || latestEvent !is LatestEvent.Synced) return null
+        // A code the user sent themselves is part of a conversation.
+        if (displayType != RoomSummaryDisplayType.ROOM || latestEvent !is LatestEvent.Synced || omniaLatestIsOwn) return null
         val text = latestEvent.content()?.toString() ?: return null
         return synchronized(codesByPreview) {
             codesByPreview.getOrPut(text) { OmniaVerificationCodes.codeIn(text).orEmpty() }
         }.ifEmpty { null }
     }
+
+    /** Whether the chat's code is a business's or a service's. Not in a group, or a chat merged across networks (a person). */
+    private fun RoomListRoomSummary.isCodeAutomated(): Boolean =
+        omniaIsPerson && mergedNetworks.size < 2 && OmniaVerificationCodes.isAutomated(name, latestEvent.content()?.toString().orEmpty())
 
     /** Each chat's network as omnia's server knows it (from the bridge's own state), else the guess from its members. */
     private fun List<RoomListRoomSummary>.withServerNetworks(): List<RoomListRoomSummary> {
