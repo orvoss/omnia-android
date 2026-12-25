@@ -82,7 +82,7 @@ class OmniaLiveSyncRefreshTest {
     }
 
     @Test
-    fun `a poke reads its store from the server once, not again after 2 and 5 seconds`() = runTest {
+    fun `a burst of pokes reads its store from the server once, not again after 2 and 5 seconds`() = runTest {
         val toDevice = MutableSharedFlow<CustomToDeviceMessage>()
         val selfId = SessionId("@me:example.com")
         val baseClient = FakeMatrixClient(sessionId = selfId, getAccountDataLambda = { Result.success(null) })
@@ -100,15 +100,20 @@ class OmniaLiveSyncRefreshTest {
         anOmniaLiveSync(client, roomIndex, backgroundScope)
         runCurrent()
 
-        toDevice.emit(
-            CustomToDeviceMessage(
-                eventType = "app.omnia.account_data",
-                senderId = selfId,
-                content = """{"type":"${AccountDataOmniaRoomIndex.EVENT_TYPE}"}""",
-                isEncrypted = false,
+        // A burst, as when the pokes queued while the phone was offline arrive together.
+        repeat(20) {
+            toDevice.emit(
+                CustomToDeviceMessage(
+                    eventType = "app.omnia.account_data",
+                    senderId = selfId,
+                    content = """{"type":"${AccountDataOmniaRoomIndex.EVENT_TYPE}"}""",
+                    isEncrypted = false,
+                )
             )
-        )
-        runCurrent()
+            runCurrent()
+        }
+        assertThat(refreshes).isEqualTo(0)
+        advanceTimeBy(251)
         assertThat(refreshes).isEqualTo(1)
 
         advanceTimeBy(10_000)
@@ -124,7 +129,7 @@ class OmniaLiveSyncRefreshTest {
                 isEncrypted = false,
             )
         )
-        runCurrent()
+        advanceTimeBy(251)
         assertThat(refreshes).isEqualTo(1)
     }
 
