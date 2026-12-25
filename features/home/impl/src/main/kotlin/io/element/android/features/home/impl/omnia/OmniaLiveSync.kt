@@ -200,6 +200,9 @@ class OmniaLiveSync(
                                 // Coalesce bursts of pokes for the same type instead of stacking overlapping reads.
                                 pokeJobs[type]?.cancel()
                                 pokeJobs[type] = launch {
+                                    // Pokes that queued up while offline arrive together, and cancelling can't stop a read that
+                                    // has already reached the server: wait for the last of them.
+                                    delay(POKE_DEBOUNCE)
                                     // Every poked store reads from the server first (`getLatestOmniaAccountData`), so one read
                                     // gets the new value; the SDK's local copy (the fallback) only matters when the server can't
                                     // be reached, and the periodic refresh catches that up.
@@ -246,6 +249,7 @@ class OmniaLiveSync(
         val INTERVAL = 30.seconds
         val FALLBACK_INTERVAL = 5.minutes
         val RESUME_DELAY = 3.seconds
+        val POKE_DEBOUNCE = 250.milliseconds
         val APPEARANCE_PUSH_DEBOUNCE = 500.milliseconds
         val FORCE_SYNC_WAIT = 10.seconds
     }
