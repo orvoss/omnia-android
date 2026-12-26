@@ -19,6 +19,8 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.exception.NotificationResolverException
 import io.element.android.libraries.matrix.api.notification.CallIntent
+import io.element.android.libraries.omnia.OmniaDeliveryCheck
+import io.element.android.libraries.omnia.OmniaNetwork
 import io.element.android.libraries.push.impl.db.PushRequest
 import io.element.android.libraries.push.impl.history.PushHistoryService
 import io.element.android.libraries.push.impl.history.onSuccess
@@ -26,6 +28,7 @@ import io.element.android.libraries.push.impl.history.onUnableToResolveEvent
 import io.element.android.libraries.push.impl.notifications.channels.NotificationChannels
 import io.element.android.libraries.push.impl.notifications.model.FallbackNotifiableEvent
 import io.element.android.libraries.push.impl.notifications.model.NotifiableEvent
+import io.element.android.libraries.push.impl.notifications.model.NotifiableMessageEvent
 import io.element.android.libraries.push.impl.notifications.model.NotifiableRingingCallEvent
 import io.element.android.libraries.push.impl.notifications.model.ResolvedPushEvent
 import io.element.android.libraries.push.impl.push.MutableBatteryOptimizationStore
@@ -244,6 +247,13 @@ class DefaultNotificationResultProcessor(
 
         // Finally, process other notifications (messages, invites, generic notifications, etc.)
         if (nonRingingCallEvents.isNotEmpty()) {
+            for (event in nonRingingCallEvents) {
+                if (event is NotifiableMessageEvent) {
+                    OmniaNetwork.ofUser(event.senderId)?.let { network ->
+                        OmniaDeliveryCheck.noteLocalDelivery(network, event.timestamp)
+                    }
+                }
+            }
             onNotifiableEventReceived.onNotifiableEventsReceived(nonRingingCallEvents)
         }
     }

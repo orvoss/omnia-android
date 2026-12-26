@@ -27,6 +27,7 @@ import io.element.android.libraries.omnia.OmniaLayoutStyleSettings
 import io.element.android.libraries.omnia.OmniaMessageVisibility
 import io.element.android.libraries.omnia.OmniaReactionAnimationSettings
 import io.element.android.libraries.omnia.OmniaServerConfigStore
+import io.element.android.libraries.push.impl.omnia.OmniaPushSelfTestWorker
 import io.element.android.libraries.workmanager.api.di.MetroWorkerFactory
 import io.element.android.x.call.ElementCallActivityHostDelegate
 import io.element.android.x.di.AppBindings
@@ -82,6 +83,8 @@ class ElementXApplication private constructor(
         bindings<ApplicationBindings>().inject(this)
         elementCallActivityHost.bind { bindings<AppBindings>().nativeCallScreenHost() }
         applicationInfoLogger.log()
+        // Omnia: silent periodic FCM push loopback self-test with automatic token rotation.
+        OmniaPushSelfTestWorker.schedule(this)
 
         // Disable the strict offset check for anchored draggable components, as it can cause issues with bottom sheets.
         // Remove once https://issuetracker.google.com/issues/477038695 is fixed.
