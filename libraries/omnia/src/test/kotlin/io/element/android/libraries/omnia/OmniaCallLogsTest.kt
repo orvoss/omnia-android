@@ -54,4 +54,29 @@ class OmniaCallLogsTest {
             "fi.mau.meta.call": {"media": "audio", "ongoing": true, "title": "x started an audio call"}}}"""
         assertThat(omniaCallLogIn(json)?.ongoing).isFalse()
     }
+
+    @Test
+    fun `reads v26_12 action_message calls`() {
+        val ended = """
+            {"type": "m.room.message", "content": {"msgtype": "m.text", "body": "Audio call (1:23)",
+            "com.beeper.action_message": {"type": "call", "call_type": "voice"}}}
+        """.trimIndent()
+        assertThat(omniaCallLogIn(ended)).isEqualTo(
+            OmniaCallLog(video = false, missed = false, group = false, ongoing = false, title = "Audio call", subtitle = "1:23")
+        )
+
+        val missed = """
+            {"type": "m.room.message", "content": {"msgtype": "m.text", "body": "Missed video call",
+            "com.beeper.action_message": {"type": "call", "call_type": "video"}}}
+        """.trimIndent()
+        assertThat(omniaCallLogIn(missed)).isEqualTo(
+            OmniaCallLog(video = true, missed = true, group = false, ongoing = false, title = "Missed video call", subtitle = "")
+        )
+
+        val timer = """
+            {"type": "m.room.message", "content": {"msgtype": "m.notice", "body": "Disappearing messages set to 1 day",
+            "com.beeper.action_message": {"type": "disappearing_timer"}}}
+        """.trimIndent()
+        assertThat(omniaCallLogIn(timer)).isNull()
+    }
 }

@@ -16,9 +16,9 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
- * A Messenger or Instagram call, as omnia's patched Meta bridges send it (omnia-server's `docker/meta-bridge`,
- * `call-logs.patch`): a notice ("Missed audio call", "Audio call · 46 secs") whose content has `fi.mau.meta.call`.
- * [title] and [subtitle] are the texts Meta shows on the call's card.
+ * A Messenger or Instagram call, either from upstream mautrix-meta v26.12+ (`com.beeper.action_message` with
+ * `type == "call"`) or from earlier history bridged with `fi.mau.meta.call`. [title] and [subtitle] are the texts
+ * shown on the call's card.
  */
 @Immutable
 data class OmniaCallLog(
@@ -31,26 +31,62 @@ data class OmniaCallLog(
 )
 
 const val OMNIA_CALL_LOG_KEY = "fi.mau.meta.call"
+const val OMNIA_ACTION_MESSAGE_KEY = "com.beeper.action_message"
 
 /** The call in an event's JSON ([eventJson], as the SDK gives it), or null when it isn't one. */
 fun omniaCallLogIn(eventJson: String?): OmniaCallLog? {
-    if (eventJson.isNullOrEmpty() || !eventJson.contains(OMNIA_CALL_LOG_KEY)) return null
+    if (eventJson.isNullOrEmpty()) return null
+    val hasLegacy = eventJson.contains(OMNIA_CALL_LOG_KEY)
+    val hasAction = eventJson.contains(OMNIA_ACTION_MESSAGE_KEY)
+    if (!hasLegacy && !hasAction) return null
     return runCatching {
-        val content = Json.parseToJsonElement(eventJson).jsonObject["content"] as? JsonObject
-        val call = content?.get(OMNIA_CALL_LOG_KEY) as? JsonObject ?: return null
-        fun text(key: String) = (call[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-        fun flag(key: String) = (call[key] as? JsonPrimitive)?.booleanOrNull == true
-        OmniaCallLog(
-            video = text("media") == "video",
-            missed = flag("missed"),
-            group = flag("group"),
-            // The bridge guesses "started" means ongoing, but Instagram keeps "x started an audio call" after it ends.
-            ongoing = flag("ongoing") && !text("title").contains("started", ignoreCase = true),
-            title = text("title").ifBlank { (content["body"] as? JsonPrimitive)?.content.orEmpty() },
-            subtitle = text("subtitle"),
-        )
+        val content = Json.parseToJsonElement(eventJson).jsonObject["content"] as? JsonObject ?: return null
+        val body = (content["body"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+        if (hasLegacy) {
+            val call = content[OMNIA_CALL_LOG_KEY] as? JsonObject
+            if (call != null) {
+                fun text(key: String) = (call[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+                fun flag(key: String) = (call[key] as? JsonPrimitive)?.booleanOrNull == true
+                return@runCatching OmniaCallLog(
+                    video = text("media") == "video",
+                    missed = flag("missed"),
+                    group = flag("group"),
+                    // The bridge guesses "started" means ongoing, but Instagram keeps "x started an audio call" after it ends.
+                    ongoing = flag("ongoing") && !text("title").contains("started", ignoreCase = true),
+                    title = text("title").ifBlank { body },
+                    subtitle = text("subtitle"),
+                )
+            }
+        }
+        if (hasAction) {
+            val action = content[OMNIA_ACTION_MESSAGE_KEY] as? JsonObject ?: return null
+            val type = (action["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            if (type != "call") return null
+            val callType = (action["call_type"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+            val video = callType == "video"
+            val lower = body.lowercase()
+            val missed = "missed" in lower
+            val group = "group" in lower
+            val (title, subtitle) = splitCallDuration(body.ifBlank { if (video) "Video call" else "Audio call" })
+            return@runCatching OmniaCallLog(
+                video = video,
+                missed = missed,
+                group = group,
+                ongoing = false,
+                title = title,
+                subtitle = subtitle,
+            )
+        }
+        null
     }.getOrNull()
 }
+
+private fun splitCallDuration(body: String): Pair<String, String> {
+    val match = CALL_DURATION_SUFFIX.matchEntire(body.trim()) ?: return body.trim() to ""
+    return match.groupValues[1].trim() to match.groupValues[2].trim()
+}
+
+private val CALL_DURATION_SUFFIX = Regex("""^(.+?)\s*\((\d+:\d{2}(?::\d{2})?)\)$""")
 
 /**
  * The call in a Messenger or Instagram message's [text] when the bridge didn't mark it (Instagram's own call texts,

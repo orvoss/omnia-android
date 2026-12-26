@@ -91,7 +91,9 @@ class TimelineItemContentFactory(
                 copy(omniaCall = call)
             }
             is TimelineItemTextContent -> {
-                val call = omniaCallLogFromText(body).takeIf { fromMeta } ?: return this
+                val call = omniaCallLogIn(item.timelineItemDebugInfoProvider().originalJson)
+                    ?: omniaCallLogFromText(body).takeIf { fromMeta }
+                    ?: return this
                 TimelineItemNoticeContent(body, htmlDocument, formattedBody, isEdited, messageTree, omniaCall = call)
             }
             else -> this
