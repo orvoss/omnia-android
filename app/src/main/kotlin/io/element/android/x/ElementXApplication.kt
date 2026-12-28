@@ -23,7 +23,6 @@ import io.element.android.libraries.designsystem.theme.OmniaAppearance
 import io.element.android.libraries.designsystem.theme.OmniaEmoji
 import io.element.android.libraries.di.DependencyInjectionGraphOwner
 import io.element.android.libraries.omnia.OmniaAdFilter
-import io.element.android.libraries.omnia.OmniaLayoutStyleSettings
 import io.element.android.libraries.omnia.OmniaMessageVisibility
 import io.element.android.libraries.omnia.OmniaReactionAnimationSettings
 import io.element.android.libraries.omnia.OmniaServerConfigStore
@@ -72,7 +71,6 @@ class ElementXApplication private constructor(
         // Omnia: recently hidden ads list persisted across restarts.
         OmniaAdFilter.loadRecentlyHidden(this)
         OmniaReactionAnimationSettings.load(this) // Omnia
-        OmniaLayoutStyleSettings.load(this) // Omnia
 
         AppInitializer.getInstance(this).apply {
             initializeComponent(CrashInitializer::class.java)

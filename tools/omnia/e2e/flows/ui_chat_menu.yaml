@@ -1,0 +1,7 @@
+# UI hill climb: on the chat list, long-presses the chat ${NAME} to open its menu.
+appId: ${APP_ID}
+---
+- longPressOn: ${NAME}
+- extendedWaitUntil:
+    visible: "Remind me"
+    timeout: 10000

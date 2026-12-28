@@ -34,6 +34,8 @@
     <string name="omnia_picker_time">Time</string>
     <string name="omnia_view_reminders">Reminders</string>
     <string name="omnia_reminder_clear">Clear reminder</string>
+    <string name="omnia_hide_until_then">Hide Until Then</string>
+    <string name="omnia_hide_until_then_hint">The chat leaves the list and comes back unread</string>
     <string name="omnia_snooze">Snooze</string>
     <string name="omnia_snoozed_until">Snoozed until %1$s</string>
     <string name="omnia_unsnooze">Unsnooze</string>
@@ -268,6 +270,11 @@
     <string name="omnia_health_unknown">omnia\'s status</string>
     <string name="omnia_filters">Filters</string>
     <string name="omnia_more">More</string>
+    <string name="omnia_tile_read">Read</string>
+    <string name="omnia_tile_unread">Unread</string>
+    <string name="omnia_customise">Customise</string>
+    <string name="omnia_customise_hint">Name, photo, merged chats</string>
+    <string name="omnia_two_pane_empty">Pick a chat</string>
     <string name="omnia_search_chats">Search chats &amp; messages</string>
     <string name="omnia_notification_sent_reel">%1$s sent you a reel</string>
     <string name="omnia_notification_reacted_text">Reacted %1$s to “%2$s”</string>
@@ -301,8 +308,6 @@
     <string name="omnia_appearance_show_times_description">Off: times only show for failed or edited messages, like Beeper</string>
     <string name="omnia_appearance_google_reactions">Google\'s Reaction Animations</string>
     <string name="omnia_appearance_google_reactions_description">On: the emoji on a reaction is Google\'s animated emoji (Noto Emoji, CC BY 4.0), where there is one. Off: omnia\'s own animation</string>
-    <string name="omnia_appearance_clean_layout">Clean Layout</string>
-    <string name="omnia_appearance_clean_layout_description">On: pinned chats without a message bubble, a flat bottom bar that names the open list, quotes inside replies and no lines between chats. Off: Beeper\'s look</string>
     <string name="omnia_appearance_preview_other">Are you coming tonight?</string>
     <string name="omnia_appearance_preview_mine">On my way!</string>
     <string name="omnia_appearance_preview_link">Links and buttons</string>
@@ -465,7 +470,7 @@
     <string name="omnia_empty_archive_title">No archived chats</string>
     <string name="omnia_empty_archive_hint">Long-press a chat and choose Archive to tidy it away here.</string>
     <string name="omnia_empty_reminders_title">No reminders</string>
-    <string name="omnia_empty_reminders_hint">Long-press a chat and choose Remind me or Snooze to come back to it later.</string>
+    <string name="omnia_empty_reminders_hint">Long-press a chat and choose Remind me to come back to it later.</string>
     <string name="omnia_empty_send_later_title">Nothing scheduled</string>
     <string name="omnia_empty_send_later_hint">In a chat, tap + and choose Send later to send a message at a set time.</string>
     <string name="omnia_empty_requests_title">No requests</string>

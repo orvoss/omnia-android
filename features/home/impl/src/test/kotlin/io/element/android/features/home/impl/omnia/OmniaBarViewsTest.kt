@@ -14,15 +14,15 @@ class OmniaBarViewsTest {
     @Test
     fun `lists are added at the end and moved up one place at a time`() {
         val bar = OmniaBarViews(preferences = null)
-        assertThat(bar.views).containsExactly(OmniaView.Inbox, OmniaView.Archive, OmniaView.Reminders, OmniaView.LowPriority).inOrder()
+        assertThat(bar.views).containsExactly(OmniaView.Inbox, OmniaView.Archive, OmniaView.Reminders, OmniaView.People).inOrder()
         bar.setInBar(OmniaView.Archive, inBar = false)
         bar.setInBar(OmniaView.Hidden, inBar = true)
-        assertThat(bar.views).containsExactly(OmniaView.Inbox, OmniaView.Reminders, OmniaView.LowPriority, OmniaView.Hidden).inOrder()
+        assertThat(bar.views).containsExactly(OmniaView.Inbox, OmniaView.Reminders, OmniaView.People, OmniaView.Hidden).inOrder()
         // Full: a fifth isn't added.
         bar.setInBar(OmniaView.Requests, inBar = true)
         assertThat(bar.views).doesNotContain(OmniaView.Requests)
         bar.moveUp(OmniaView.Hidden)
-        assertThat(bar.views).containsExactly(OmniaView.Inbox, OmniaView.Reminders, OmniaView.Hidden, OmniaView.LowPriority).inOrder()
+        assertThat(bar.views).containsExactly(OmniaView.Inbox, OmniaView.Reminders, OmniaView.Hidden, OmniaView.People).inOrder()
         bar.moveUp(OmniaView.Inbox)
         assertThat(bar.views.first()).isEqualTo(OmniaView.Inbox)
     }

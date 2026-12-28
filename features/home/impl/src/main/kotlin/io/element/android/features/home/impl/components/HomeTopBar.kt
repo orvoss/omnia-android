@@ -92,7 +92,6 @@ import io.element.android.libraries.matrix.ui.components.aMatrixUser
 import io.element.android.libraries.matrix.ui.components.aMatrixUserList
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 import io.element.android.libraries.matrix.ui.model.toEmojiText
-import io.element.android.libraries.omnia.omniaCleanLayout
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -207,10 +206,10 @@ fun HomeTopBar(
             // 4dp extra padding using left insets
             windowInsets = WindowInsets(left = 4.dp),
         )
-        // Omnia: the clean layout's search field (search and filters left the bottom bar). It slides away with the
+        // Omnia: the search field, with the filters' toggle. It slides away with the
         // filters row as the list scrolls down and comes back on scrolling up (the UI hill climb jury, 4 of 5: search
         // field, top bar and labelled bottom bar were too much chrome together).
-        val omniaSearchPill = omniaBar && omniaMenu != null && !areSearchResultsDisplayed && omniaCleanLayout()
+        val omniaSearchPill = omniaBar && omniaMenu != null && !areSearchResultsDisplayed
         val collapsible = displayFilters || omniaSearchPill
         // The collapsing rows set how far the bar collapses. Without them, the limit stayed unbounded and the scroll
         // behaviour swallowed every scroll down the chat list.

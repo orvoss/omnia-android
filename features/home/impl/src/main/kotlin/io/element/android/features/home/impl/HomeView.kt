@@ -12,17 +12,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.plus
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.FabPosition
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -33,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -51,8 +46,6 @@ import io.element.android.features.home.impl.model.RoomListRoomSummary
 import io.element.android.features.home.impl.omnia.LocalOmniaChatListTyping
 import io.element.android.features.home.impl.omnia.OmniaAccountsEvent
 import io.element.android.features.home.impl.omnia.OmniaAccountsSheet
-import io.element.android.features.home.impl.omnia.OmniaBottomBar
-import io.element.android.features.home.impl.omnia.OmniaBottomFade
 import io.element.android.features.home.impl.omnia.OmniaChatSelectionEvent
 import io.element.android.features.home.impl.omnia.OmniaChatSelectionTopBar
 import io.element.android.features.home.impl.omnia.OmniaContactSheet
@@ -91,7 +84,6 @@ import io.element.android.libraries.designsystem.utils.snackbar.rememberSnackbar
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
-import io.element.android.libraries.omnia.omniaCleanLayout
 import kotlinx.coroutines.launch
 
 @Composable
@@ -239,7 +231,6 @@ private fun HomeScaffold(
 
     // Omnia: Beeper's Spaces sheet, from the bottom bar's Spaces button (or a long press on the bar, to edit it).
     val omniaBarViews = rememberOmniaBarViews(roomListState.omniaBottomBarLayout)
-    val omniaClean = omniaCleanLayout()
     var omniaSpacesSheet by rememberSaveable { mutableStateOf<OmniaSpacesSheetMode?>(null) }
     val omniaShowView = { view: OmniaView ->
         roomListState.omniaFoldersState.eventSink(OmniaFoldersEvent.ShowView(view))
@@ -355,8 +346,8 @@ private fun HomeScaffold(
             }
         },
         bottomBar = {
-            // Omnia: the clean layout's flat navigation bar, every list named (search and filters are at the top). Hidden while selecting.
-            if (omniaClean && !roomListState.omniaSelection.isActive) {
+            // Omnia: a flat navigation bar, every list named (search and filters are at the top). Hidden while selecting.
+            if (!roomListState.omniaSelection.isActive) {
                 val coroutineScope = rememberCoroutineScope()
                 val foldersState = roomListState.omniaFoldersState
                 val onChats = state.currentHomeNavigationBarItem == HomeNavigationBarItem.Chats
@@ -379,42 +370,6 @@ private fun HomeScaffold(
                 )
             }
         },
-        floatingActionButton = {
-            if (!omniaClean && !roomListState.omniaSelection.isActive) {
-                val coroutineScope = rememberCoroutineScope()
-                // Omnia: Beeper's bottom bar (the user picks its lists) instead of Element's Chats/Spaces tabs.
-                val foldersState = roomListState.omniaFoldersState
-                val onChats = state.currentHomeNavigationBarItem == HomeNavigationBarItem.Chats
-                OmniaBottomBar(
-                    // The Scaffold uses top-only insets so the scrollable content can go edge-to-edge behind the
-                    // navigation bar, so the floating toolbar has to apply the bottom inset itself to avoid overlapping it.
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
-                    barViews = omniaBarViews.views,
-                    selectedView = foldersState.view.takeIf { onChats },
-                    filtersShown = omniaShowFilters,
-                    onFilterClick = { omniaShowFilters = !omniaShowFilters },
-                    onViewClick = { view ->
-                        if (onChats && view == foldersState.view && foldersState.openFolder == null) {
-                            // scroll to top if selecting the same item
-                            coroutineScope.launch {
-                                if (roomsLazyListState.firstVisibleItemIndex > 10) {
-                                    roomsLazyListState.scrollToItem(10)
-                                }
-                                // Also reset the scrollBehavior height offset as it's not triggered by programmatic scrolls
-                                scrollBehavior.state.heightOffset = 0f
-                                roomsLazyListState.animateScrollToItem(0)
-                            }
-                        } else {
-                            omniaShowView(view)
-                        }
-                    },
-                    onSpacesClick = { omniaSpacesSheet = OmniaSpacesSheetMode.Browse },
-                    onEditClick = { omniaSpacesSheet = OmniaSpacesSheetMode.Edit },
-                    onSearchClick = omniaToggleSearch,
-                )
-            }
-        },
-        floatingActionButtonPosition = FabPosition.Center,
         contentWindowInsets = scaffoldScrollableContentInsets,
         content = { padding ->
             val outerPadding = PaddingValues(
@@ -425,8 +380,8 @@ private fun HomeScaffold(
                 top = padding.calculateTopPadding()
             )
             val contentPadding = PaddingValues(
-                // Omnia: room under Beeper's floating bar; the clean layout's bar takes its own space.
-                bottom = if (omniaClean) 16.dp else 96.dp,
+                // Omnia: the navigation bar takes its own space.
+                bottom = 16.dp,
             )
             // The nested scroll connection is set on the content and not on the Scaffold, else the top bar would
             // consume the scroll events of its own content.
@@ -477,10 +432,6 @@ private fun HomeScaffold(
                             onExploreClick = {},
                         )
                     }
-                }
-                // Omnia: the list fades out behind the floating bottom bar.
-                if (!omniaClean) {
-                    OmniaBottomFade(modifier = Modifier.align(Alignment.BottomCenter))
                 }
             }
         },

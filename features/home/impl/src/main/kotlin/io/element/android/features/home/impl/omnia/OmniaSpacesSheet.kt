@@ -52,7 +52,6 @@ import io.element.android.libraries.matrix.api.spaces.SpaceRoom
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 import io.element.android.libraries.omnia.NetworkBadge
 import io.element.android.libraries.omnia.OmniaNetwork
-import io.element.android.libraries.omnia.omniaCleanLayout
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
 import io.element.android.libraries.omnia.R as OmniaR
@@ -246,8 +245,7 @@ private fun Header(
             Icon(imageVector = CompoundIcons.Close(), contentDescription = stringResource(CommonStrings.action_close))
         }
         Text(
-            // The clean layout's bar calls this "More".
-            text = stringResource(if (omniaCleanLayout()) OmniaR.string.omnia_more else OmniaR.string.omnia_spaces),
+            text = stringResource(OmniaR.string.omnia_more),
             style = ElementTheme.typography.fontHeadingSmMedium,
             modifier = Modifier
                 .weight(1f)

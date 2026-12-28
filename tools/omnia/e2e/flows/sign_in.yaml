@@ -17,7 +17,7 @@ appId: ${APP_ID}
 # The analytics consent screen ("Not now") is gone since analytics were turned off (2026-11-15); still dismissed if it
 # comes back with an upstream merge.
 - extendedWaitUntil:
-    visible: "Inbox|Not now"
+    visible: "Inbox|Not now|Do not show this again"
     timeout: 60000
 - runFlow:
     when:
@@ -29,6 +29,19 @@ appId: ${APP_ID}
       visible: "Allow"
     commands:
       - tapOn: "Allow"
+# The local server has no Firebase options, so the app says it can't register for pushes (since they're fetched at run time).
+- extendedWaitUntil:
+    visible: "Inbox|Do not show this again"
+    timeout: 30000
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: "Do not show this again"
+    commands:
+      # The tick box itself: its label doesn't take taps.
+      - tapOn:
+          point: "23%,58%"
+      - tapOn: "OK"
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000

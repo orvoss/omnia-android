@@ -161,7 +161,6 @@ import io.element.android.libraries.matrix.ui.messages.reply.content
 import io.element.android.libraries.matrix.ui.messages.reply.eventId
 import io.element.android.libraries.matrix.ui.messages.sender.SenderName
 import io.element.android.libraries.matrix.ui.messages.sender.SenderNameMode
-import io.element.android.libraries.omnia.omniaCleanLayout
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
 import io.element.android.libraries.ui.common.layout.ContentAvoidingLayout
@@ -622,15 +621,6 @@ private fun TimelineItemEventRowContent(
             onClick = onUserDataClick,
             modifier = Modifier.layoutId(EventRowLayoutId.OmniaAvatar),
         )
-        // Omnia: the message replied to sits above the bubble, a dimmer bubble tucked under it, like Beeper.
-        OmniaInReplyToAbove(
-            event = event,
-            timelineProtectionState = timelineProtectionState,
-            eventSink = eventSink,
-            inReplyToClick = inReplyToClick,
-            modifier = Modifier.layoutId(EventRowLayoutId.OmniaReply),
-        )
-
         val currentContentValidationState by rememberEventContentValidationState(eventId = event.eventId, needsValidation = event.content.isMedia)
             .collectOverallState()
         val needsInvalidContentCustomisations =
@@ -757,7 +747,6 @@ private fun TimelineItemEventRowContentLayout(
 
         val incomingOffset = if (omniaHideAvatar) 0.dp else BUBBLE_INCOMING_OFFSET
         val senderPlaceable = measure(EventRowLayoutId.Sender)
-        val omniaReplyPlaceable = measure(EventRowLayoutId.OmniaReply)
         val messagePlaceable = checkNotNull(measure(EventRowLayoutId.Message))
         val pinIconPlaceable = measure(EventRowLayoutId.PinIcon)
         val reactionsPlaceable = measure(EventRowLayoutId.Reactions)
@@ -765,21 +754,9 @@ private fun TimelineItemEventRowContentLayout(
         val omniaAvatarPlaceable = measure(EventRowLayoutId.OmniaAvatar)
         val omniaNetworkBadgePlaceable = measure(EventRowLayoutId.OmniaNetworkBadge)
 
-        val replyY = senderPlaceable?.height ?: 0
-        val replyX = omniaReplyPlaceable?.let {
-            if (isMine) {
-                width - (16.dp + OMNIA_REPLY_INDENT).roundToPx() - it.width
-            } else {
-                (16.dp + incomingOffset + OMNIA_REPLY_INDENT).roundToPx()
-            }
-        } ?: 0
-        // The message bubble is placed below the reply (overlapping slightly) or below the sender
+        // The message bubble is placed below the sender
         val messageTopMargin = if (cutTopStart) NEGATIVE_MARGIN_FOR_BUBBLE.roundToPx() else 0
-        val messageY = if (omniaReplyPlaceable != null) {
-            (replyY + omniaReplyPlaceable.height - OMNIA_REPLY_OVERLAP.roundToPx()).coerceAtLeast(0)
-        } else {
-            ((senderPlaceable?.height ?: 0) + messageTopMargin).coerceAtLeast(0)
-        }
+        val messageY = ((senderPlaceable?.height ?: 0) + messageTopMargin).coerceAtLeast(0)
         val messageX = if (isMine) {
             width - 16.dp.roundToPx() - messagePlaceable.width
         } else {
@@ -823,7 +800,6 @@ private fun TimelineItemEventRowContentLayout(
         // Chained `coerceAtLeast` calls avoid the `vararg` `maxOf` overload, which would allocate an array on every measure pass
         val height = messageBottom
             .coerceAtLeast(senderPlaceable?.height ?: 0)
-            .coerceAtLeast(omniaReplyPlaceable?.let { replyY + it.height } ?: 0)
             .coerceAtLeast(buttonsBottom ?: 0)
             .coerceAtLeast(omniaAvatarPlaceable?.let { avatarY + it.height } ?: 0)
             .coerceAtLeast(omniaNetworkBadgePlaceable?.let { networkBadgeY + it.height } ?: 0)
@@ -835,7 +811,6 @@ private fun TimelineItemEventRowContentLayout(
         layout(width, height) {
             selectionIndicatorPlaceable?.placeRelative(x = 0, y = selectionIndicatorY)
             senderPlaceable?.placeRelative(x = 0, y = 0)
-            omniaReplyPlaceable?.placeRelative(x = replyX, y = replyY)
             omniaAvatarPlaceable?.placeRelative(x = 12.dp.roundToPx(), y = avatarY)
             messagePlaceable.placeRelative(x = messageX, y = messageY)
             omniaButtonsPlaceable?.placeRelative(
@@ -874,7 +849,6 @@ private enum class EventRowLayoutId {
     Reactions,
     SelectionIndicator,
     OmniaAvatar,
-    OmniaReply,
     OmniaButtons,
     OmniaNetworkBadge,
     OmniaBurst,
@@ -1129,7 +1103,7 @@ private fun MessageEventBubbleContent(
             val contentHasError = currentContentValidationState.hasError() || inReplyTo is InReplyToDetails.Error
             val borderColor = if (contentHasError) ElementTheme.colors.borderCriticalSubtle else ElementTheme.colors.separatorPrimary
             val backgroundColor = if (contentHasError) ElementTheme.colors.bgCriticalSubtle else ElementTheme.colors.bgCanvasDefault
-            // Omnia: a quote like WhatsApp's and Telegram's (the clean layout's; Beeper's draws it above the bubble): one soft
+            // Omnia: a quote like WhatsApp's and Telegram's: one soft
             // fill in the bubble's own text colour and a bar on its leading edge, not Element's outlined card, which looked
             // heavy and double-edged in a coloured bubble (the UI hill climb jury, 2026-11-13).
             val quoteTint = ElementTheme.colors.textPrimary
@@ -1236,8 +1210,7 @@ private fun MessageEventBubbleContent(
         showThreadDecoration = timelineMode !is Timeline.Mode.Thread && event.threadInfo is TimelineItemThreadInfo.ThreadResponse,
         timestampPosition = timestampPosition,
         paddingBehaviour = paddingBehaviour,
-        // Omnia: drawn above the bubble instead (OmniaInReplyTo), except in the clean layout (Element's quote in the bubble).
-        inReplyToDetails = event.inReplyTo.takeIf { omniaCleanLayout() },
+        inReplyToDetails = event.inReplyTo,
         canShrinkContent = event.content is TimelineItemVoiceContent,
         modifier = bubbleModifier,
     )

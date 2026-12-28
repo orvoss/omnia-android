@@ -224,7 +224,7 @@ Marked with `// Omnia:` comments. Keep this list current.
   `OmniaMatrixSpacesSheet`, from "Matrix spaces" in the title's menu (`OmniaHomeMenu.onMatrixSpaces`). The shown list is `OmniaRoomListFilter.view`, applied in
   `RoomListDataSource.emitArranged`.
   Archive is also in the title's menu. Settings isn't in the sheet (it's in the profile menu). The bar's default lists
-  are Inbox, Archive, Reminders and Low priority (not Hidden, which would show there are hidden chats); the Spaces button
+  are Inbox, Archive, Reminders and People (not Hidden, which would show there are hidden chats); the Spaces button
   is a grid. The filter chips' Favourites is labelled "Pinned". Hide/Unhide in `RoomListContextMenu` and the folder menu.
 - Pinned chats (the chat menu calls favourites "Pin"): favourites are taken out of the inbox list (`RoomListDataSource.pinnedSummaries`,
   `RoomListContentState.Rooms.omniaPinned`) and drawn as circles by `omnia/OmniaPinnedChats` (one row; up to 4 share the width, centred when fewer; more scroll sideways) (unread: accent ring, bordered count badge, bold name and the latest
@@ -243,9 +243,7 @@ Marked with `// Omnia:` comments. Keep this list current.
   the shown list's name (`HomeTopBar.omniaTitle`, set in `HomeView`, at `fontHeadingMdBold`); chat list rows are 72dp
   with Element's 52dp avatars (18dp network badges), a 17sp name and a one-line 15sp preview (`RoomSummaryRow`, like WhatsApp and Telegram; the time stays grey
   when unread, the badge marks it; no "Name:" before a message in a chat named after its sender,
-  `RoomListRoomSummaryFactory.isNamedAfterSender`), and the list fades out behind the floating bottom bar
-  (`OmniaBottomFade`, from `HomeView`); a new day's divider in a chat is a small grey pill (`TimelineItemDaySeparatorView`); the bottom bar is 44dp tall (32dp pill-shaped items, `OMNIA_BAR_HEIGHT`)
-  with round filter and search buttons its height; unread chats, unless muted, have a bold name and bright preview
+  `RoomListRoomSummaryFactory.isNamedAfterSender`); a new day's divider in a chat is a small grey pill (`TimelineItemDaySeparatorView`); unread chats, unless muted, have a bold name and bright preview
   (`RoomSummaryRow`).
 - Colours and chat style (Settings → App settings, `OmniaAppearanceDialog` in `libraries/omnia/OmniaAppearanceView.kt`,
   hooked into `PreferencesRootView`): accent, both bubbles, dark/light backgrounds and "Show message times", kept in
@@ -303,12 +301,12 @@ Marked with `// Omnia:` comments. Keep this list current.
   from `OmniaMessagesPresenter`, names under the title), `TextComposer` (plain "+", `OMNIA_COMPOSER_BORDER`). In a
   coloured bubble `MessageEventBubble` provides `LocalOmniaBubbleContentColor`: mention pills are recoloured
   (`MentionSpan.omniaRecolor`, from `TimelineItemTextView`) and the voice play button inverts (`TimelineItemVoiceView`).
-  Replies draw Beeper's curved line (`omniaReplyHook` in `OmniaEventRowParts.kt`). `OmniaOwnBubblesPreview` shows your
+  `OmniaOwnBubblesPreview` shows your
   own bubbles with each kind of content.
 - Beeper's chat layout (`TimelineItemEventRow`, `MessageEventBubble`, `BubbleState`): the sender's name above a group, their
   avatar beside its last message (in DMs too, like Instagram; DMs show no name, nor do chats named after the sender, `omniaIsNamedAfterSender`, as a
   bridged DM is 3 members and not marked direct; `BUBBLE_INCOMING_OFFSET` leaves room), no tails: a group's bubbles join with
-  6dp corners on the sender's side, like Google Messages' (`omniaGroupedShape`), the message replied to as a dimmer bubble above, partly under the reply (`OmniaInReplyTo`; `InReplyToView.backgroundColor`), and no times in
+  6dp corners on the sender's side, like Google Messages' (`omniaGroupedShape`), and no times in
   bubbles unless turned on, tapped, failed or edited (`omniaHidesTime`).
 - Chat names and photos for omnia only (`libraries/omnia/OmniaChatOverrides.kt`, account data
   `<namespace>.chat_overrides`, `{"rooms": {"<main room>": {"name", "avatar"}}}`; the photo is uploaded to
@@ -424,7 +422,7 @@ Marked with `// Omnia:` comments. Keep this list current.
   `OmniaDateTimePickerDialog`). Alarms are set again after a reboot by `OmniaReminderBootReceiver` (from the reminders
   kept in SharedPreferences `omnia_reminders`). `RoomListDataSource` sets `RoomListRoomSummary.omniaReminderAt` (clock + time in
   `RoomSummaryRow`) and shows the Reminders view (`OmniaRoomListFilter.remindersOnly`, bottom bar's clock button).
-- Snooze (Beeper's; chat menu → Snooze, below Remind me): a reminder with `snoozed_at` (`OmniaReminder.isSnooze`, same
+- Snooze (Beeper's; chat menu → Remind me with "Hide Until Then" on): a reminder with `snoozed_at` (`OmniaReminder.isSnooze`, same
   account data `reminders`, also `returned`). `OmniaRoomListArranger` leaves the chat out of every list but Reminders
   until its time (`hidesChat`; a newer message ends it early and removes it), then `OmniaReminders.returnSnoozed` marks
   the room unread and the snooze `returned`, and the chat sorts at the snooze's time (top of the inbox) until read, when
@@ -655,7 +653,7 @@ Marked with `// Omnia:` comments. Keep this list current.
   key/backup nag (no red dot on the user's picture; Settings' Encryption row keeps it).
 - Settings has one Appearance row (summary "<mode> · colours, theme and chat style") opening `OmniaAppearanceDialog`, which
   takes Element's light/dark/system choices as `modeOptions` (`OmniaModeOption`) at its top. The Spaces sheet is titled
-  "More" in the clean layout and has "Lists" and "Networks" headings.
+  "More" and has "Lists" and "Networks" headings.
 - Swipe actions on chat rows (`omnia/OmniaSwipeableRoomRow.kt`, wrapping `RoomSummaryRow` in `RoomListContentView` in a
   Material3 `SwipeToDismissBox`; designsystem's swipe only goes one way): right = read/unread, left = archive or unarchive.
   The action runs once the row settles (`confirmValueChange` runs several times per swipe); folders, invites, knocks and the
@@ -688,9 +686,16 @@ Marked with `// Omnia:` comments. Keep this list current.
   (`{"rooms": {"<room>": <ms>}}`; Always isn't listed); `expireDue` (from `OmniaLiveSync`) and
   `push/impl/omnia/OmniaMuteAlarms.kt` (an inexact AlarmManager alarm per room, re-set after a reboot, SharedPreferences
   `omnia_mutes`) restore the default mode with the app closed. Folder mutes and chat mutes don't know about each other.
-- Chat menu (`RoomListContextMenu`) grouped with `OmniaMenuDivider`s: read or unread (only the one that applies), Pin, Mute;
-  Archive, Low priority, Folder, Remind me, Hide; Rename, Change photo, Merge, Settings; Report (hidden for bridged chats)
-  and Leave.
+- Chat menu (`RoomListContextMenu`, its parts in `omnia/OmniaChatMenuParts.kt`): tiles for read or unread (only the one that
+  applies), Pin, Mute (its durations open under the tiles) and Archive (`OmniaMenuTiles`); Select, Remind me (`OmniaRemindMe`:
+  one list of times, a snooze when "Hide Until Then" is on), Low priority, Folder, Hide, Customise (opens Rename, Change
+  photo and Merge), Settings; Report (hidden for bridged chats) and Leave.
+- Two panes (`appnav/OmniaTwoPane.kt`, from `LoggedInFlowNode`): from 720 x 480 dp (tablets, open foldables) the chat list
+  stays at the left and what's opened from it (a chat, Settings) is beside it, "Pick a chat" while nothing is. The back stack
+  is a phone's: `OmniaPanesOnScreenResolver` keeps the elements under the top on screen, and the transition handler puts
+  Home left and the rest right. The activity isn't recreated when the window changes, so `OmniaPanesChanged` has the back
+  stack ask the resolver again. A chat opened from the list takes the open one's place (`clearBackstack`), and its row is
+  marked (`LocalOmniaOpenChat`, `libraries/omnia`).
 - Empty lists (Archive, Reminders, Send later, Requests, Low priority, Hidden, Codes, an open folder) say how chats get there
   (`omnia/OmniaEmptyLists.kt`, from `RoomsView` in `RoomListContentView`, given `omniaView` by `HomeView`).
 - New chat on a network (`features/startchat/impl/.../omnia/`, `libraries/omnia/OmniaNewChat.kt`): "New chat on a
@@ -773,17 +778,15 @@ Marked with `// Omnia:` comments. Keep this list current.
   summary (`omnia_settings_*_summary`), and the profile is Telegram's centred header with a camera badge
   (`user/OmniaProfileHero.kt`, instead of `UserPreferences`).
 - `RoomListContextMenu` opens fully expanded (`skipPartiallyExpanded`): half open, its lower items couldn't be tapped.
-- Layout style (owner, 2026-11-13: to choose between until one is kept): Settings → App settings → Colours and chat style →
-  "Clean layout" (`libraries/omnia/OmniaLayoutStyle.kt`, SharedPreferences `omnia`, not synced; `omniaCleanLayout()`).
-  On (default) is the clean layout: pinned chats centred under a "Pinned" eyebrow with a hairline divider below
+- Layout (since 2026-12-29 the only one; Beeper's, with its floating bar, message bubbles over pinned chats and quotes above
+  the reply, was a setting until then): pinned chats centred under a "Pinned" eyebrow with a hairline divider below
   (`OmniaPinnedChats`), no dividers between chats (`RoomListContentView`), a flat full-width navigation bar naming every
   list with an unread badge on Inbox and More last for the Spaces sheet (`OmniaNavigationBar` in `OmniaBottomBar.kt`, the Scaffold's `bottomBar` in
-  `HomeView`, no `OmniaBottomFade`), a search field under the title holding the filter chips' toggle (`OmniaSearchPill`,
+  `HomeView`), a search field under the title holding the filter chips' toggle (`OmniaSearchPill`,
   from `HomeTopBar`, sliding away with the filter chips as the list scrolls; `OmniaHomeMenu.filtersShown`/`onToggleFilters`),
   the title menu (`OmniaTitleMenu`) also offering 1-tap network switching, no repeated left avatar in 1-on-1 DMs (`omniaHidesIncomingAvatar`
   in `OmniaEventRowParts.kt`), no persistent inline add-reaction pill on bubbles (`TimelineItemReactionsView`), and the reply's quote inside its bubble, Element's
-  (`OmniaInReplyToAbove` steps aside, `TimelineItemEventRow` passes `inReplyToDetails`; drawn as a fill with a leading
-  bar, `omniaQuoteBar`, darkening in a bubble with light text). Off restores Beeper's look.
+  (drawn as a fill with a leading bar, `omniaQuoteBar`, darkening in a bubble with light text).
   `OmniaSettingsGroup` draws a subtle hairline border and inset row dividers automatically (`OmniaSettingsStyle.kt`),
   Settings fades scrolling rows behind the gesture bar (`OmniaNavBarScrim`) and labels the Encryption badge (`OmniaSettingsBadge`),
   `OmniaAppearanceDialog` pins a compact live chat preview above a segmented light/dark mode bar and grouped cards,
@@ -791,14 +794,14 @@ Marked with `// Omnia:` comments. Keep this list current.
   `OmniaChatMenu` puts Search in the top bar and groups overflow items with dividers/checkmarks,
   `OmniaSendViaComposerStrip` keeps a compact tappable network pill when the bar is hidden plus a 1-tap incoming-network mismatch hint,
   and `OmniaDetailsViews` / `OmniaAccounts` reuse `OmniaSettingsGroup` cards.
-  Settings' section titles are smaller and accent-coloured in both (`ListSectionHeader`, designsystem), and letter avatars
+  Settings' section titles are smaller and accent-coloured (`ListSectionHeader`, designsystem), and letter avatars
   in dark mode are the bright tint with a dark letter, like Google Messages' (`TextAvatar`, designsystem). Also from the
-  climb, in both: read chats' names in regular weight (`RoomSummaryRow`), the unread marker a centred "New" pill
-  (`TimelineItemReadMarkerView`), a stronger fade under the bottom bar (`OmniaBottomFade`), no health dot until the
+  climb: read chats' names in regular weight (`RoomSummaryRow`), the unread marker a centred "New" pill
+  (`TimelineItemReadMarkerView`), no health dot until the
   server's status is known (`OmniaHealthButton`), and a line above the message menu's destructive actions
   (`OmniaMessageMenu`).
 - UI hill climb (`.claude/skills/ui-hill-climb`, from umitaltintas/ui-hill-climb, MIT): a blind jury of Claude subagents
-  scores screenshots against other chat apps; `tools/omnia/e2e/ui_shots.py` (`--clean` for the clean layout) takes them on
+  scores screenshots against other chat apps; `tools/omnia/e2e/ui_shots.py` (`--dark`, and `--tablet` with it for two panes) takes them on
   the e2e emulator with seeded chats (people get randomuser.me portraits, cached in the e2e cache; letters when offline). Work and scores in `.ui-climb/` (git-ignored through `.git/info/exclude`).
 - Font: `omniaFontFamily` (compound `tokens/OmniaFont.kt`, the phone's Google Sans Text, else Roboto) replaces
   `FontFamily.Default` in `TypographyTokens` (generated) and `CompoundTypography`.

@@ -18,7 +18,6 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -72,8 +71,6 @@ import io.element.android.libraries.matrix.api.timeline.item.event.getAvatarUrl
 import io.element.android.libraries.matrix.api.timeline.item.event.getDisplayName
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
-import io.element.android.libraries.omnia.OmniaLayoutStyle
-import io.element.android.libraries.omnia.OmniaLayoutStyleSettings
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.tests.testutils.EnsureCalledOnceWithTwoParamsAndResult
@@ -95,7 +92,6 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.persistentSetOf
 import org.junit.Test
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -482,36 +478,6 @@ class MessagesViewTest : RobolectricTest() {
             useUnmergedTree = true,
         ).onFirst().performTouchInput { longClick() }
         eventsRecorder.assertSingle(ReactionSummaryEvent.ShowReactionSummary(timelineItem.eventId!!, timelineItem.reactionsState.reactions, "👍️"))
-    }
-
-    @Test
-    fun `clicking on more reaction emits the expected Event`() {
-        // Omnia: clean layout hides the inline add-reaction pill on bubbles (long press opens reactions); verify under Beeper layout.
-        val appContext = RuntimeEnvironment.getApplication()
-        val previousStyle = OmniaLayoutStyleSettings.style.value
-        OmniaLayoutStyleSettings.set(appContext, OmniaLayoutStyle.Beeper)
-        try {
-            runAndroidComposeUiTest {
-                val eventsRecorder = EventsRecorder<CustomReactionEvent>()
-                val state = aMessagesState(
-                    timelineState = aTimelineState(
-                        timelineItems = aTimelineItemList(aTimelineItemTextContent()),
-                    ),
-                    customReactionState = aCustomReactionState(
-                        eventSink = eventsRecorder,
-                    ),
-                )
-                val timelineItem = state.timelineState.timelineItems.first() as TimelineItem.Event
-                setMessagesView(
-                    state = state,
-                )
-                val moreReactionContentDescription = activity!!.getString(R.string.screen_room_timeline_add_reaction)
-                onAllNodesWithContentDescription(moreReactionContentDescription).onFirst().performClick()
-                eventsRecorder.assertSingle(CustomReactionEvent.ShowCustomReactionSheet(timelineItem))
-            }
-        } finally {
-            OmniaLayoutStyleSettings.set(appContext, previousStyle)
-        }
     }
 
     @Test

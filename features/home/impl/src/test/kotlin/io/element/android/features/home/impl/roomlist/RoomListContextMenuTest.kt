@@ -14,7 +14,9 @@ import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import io.element.android.features.home.impl.R
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -40,7 +42,7 @@ class RoomListContextMenuTest : RobolectricTest() {
             contextMenu = contextMenu,
             eventSink = eventsRecorder,
         )
-        clickOn(CommonStrings.action_mark_as_read)
+        clickOnTile(CommonStrings.action_mark_as_read)
         eventsRecorder.assertList(
             listOf(
                 RoomListEvent.HideContextMenu,
@@ -57,7 +59,7 @@ class RoomListContextMenuTest : RobolectricTest() {
             contextMenu = contextMenu,
             eventSink = eventsRecorder,
         )
-        clickOn(R.string.screen_roomlist_mark_as_unread)
+        clickOnTile(R.string.screen_roomlist_mark_as_unread)
         eventsRecorder.assertList(
             listOf(
                 RoomListEvent.HideContextMenu,
@@ -125,7 +127,7 @@ class RoomListContextMenuTest : RobolectricTest() {
             eventSink = eventsRecorder,
             onRoomSettingsClick = callback,
         )
-        clickOn(OmniaR.string.omnia_pin)
+        clickOnTile(OmniaR.string.omnia_pin)
         eventsRecorder.assertList(
             listOf(
                 RoomListEvent.SetRoomIsFavorite(contextMenu.roomId, true),
@@ -136,15 +138,15 @@ class RoomListContextMenuTest : RobolectricTest() {
     @Test
     fun `an unread chat offers Mark as read only`() = runAndroidComposeUiTest {
         setRoomListContextMenu(contextMenu = aContextMenuShown(hasNewContent = true), eventSink = EventsRecorder<RoomListEvent>(expectEvents = false))
-        onNodeWithText(string(CommonStrings.action_mark_as_read)).assertExists()
-        onNodeWithText(string(R.string.screen_roomlist_mark_as_unread)).assertDoesNotExist()
+        onNodeWithContentDescription(string(CommonStrings.action_mark_as_read)).assertExists()
+        onNodeWithContentDescription(string(R.string.screen_roomlist_mark_as_unread)).assertDoesNotExist()
     }
 
     @Test
     fun `a read chat offers Mark as unread only`() = runAndroidComposeUiTest {
         setRoomListContextMenu(contextMenu = aContextMenuShown(hasNewContent = false), eventSink = EventsRecorder<RoomListEvent>(expectEvents = false))
-        onNodeWithText(string(R.string.screen_roomlist_mark_as_unread)).assertExists()
-        onNodeWithText(string(CommonStrings.action_mark_as_read)).assertDoesNotExist()
+        onNodeWithContentDescription(string(R.string.screen_roomlist_mark_as_unread)).assertExists()
+        onNodeWithContentDescription(string(CommonStrings.action_mark_as_read)).assertDoesNotExist()
     }
 
     @Test
@@ -152,7 +154,7 @@ class RoomListContextMenuTest : RobolectricTest() {
         val eventsRecorder = EventsRecorder<RoomListEvent>()
         val contextMenu = aContextMenuShown()
         setRoomListContextMenu(contextMenu = contextMenu, eventSink = eventsRecorder)
-        clickOn(OmniaR.string.omnia_mute)
+        clickOnTile(OmniaR.string.omnia_mute)
         clickOn(OmniaR.string.omnia_mute_8_hours)
         eventsRecorder.assertList(
             listOf(
@@ -167,8 +169,8 @@ class RoomListContextMenuTest : RobolectricTest() {
         val eventsRecorder = EventsRecorder<RoomListEvent>()
         val contextMenu = aContextMenuShown(isMuted = true, mutedUntil = null)
         setRoomListContextMenu(contextMenu = contextMenu, eventSink = eventsRecorder)
-        onNodeWithText(string(OmniaR.string.omnia_mute)).assertDoesNotExist()
-        clickOn(OmniaR.string.omnia_unmute)
+        onNodeWithContentDescription(string(OmniaR.string.omnia_mute)).assertDoesNotExist()
+        clickOnTile(OmniaR.string.omnia_unmute)
         eventsRecorder.assertList(
             listOf(
                 RoomListEvent.HideContextMenu,
@@ -196,6 +198,37 @@ class RoomListContextMenuTest : RobolectricTest() {
         )
         onNodeWithText(string(CommonStrings.action_leave_room)).assertExists()
         onNodeWithText(string(CommonStrings.action_report_room)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Remind me sets a reminder, or a snooze when the chat is hidden until then`() = runAndroidComposeUiTest {
+        val eventsRecorder = EventsRecorder<RoomListEvent>()
+        setRoomListContextMenu(contextMenu = aContextMenuShown(), eventSink = eventsRecorder)
+        onNodeWithText(string(OmniaR.string.omnia_snooze)).assertDoesNotExist()
+        scrollToAndClickOn(OmniaR.string.omnia_remind_me)
+        scrollToAndClickOn(OmniaR.string.omnia_remind_in_1_hour)
+        scrollToAndClickOn(OmniaR.string.omnia_hide_until_then)
+        scrollToAndClickOn(OmniaR.string.omnia_remind_in_1_hour)
+        eventsRecorder.assertTrue(0) { it == RoomListEvent.HideContextMenu }
+        eventsRecorder.assertTrue(1) { it is RoomListEvent.SetReminder && !it.snooze && it.at != null }
+        eventsRecorder.assertTrue(2) { it == RoomListEvent.HideContextMenu }
+        eventsRecorder.assertTrue(3) { it is RoomListEvent.SetReminder && it.snooze && it.at != null }
+    }
+
+    @Test
+    fun `renaming and merging are under Customise`() = runAndroidComposeUiTest {
+        val eventsRecorder = EventsRecorder<RoomListEvent>()
+        val contextMenu = aContextMenuShown()
+        setRoomListContextMenu(contextMenu = contextMenu, eventSink = eventsRecorder)
+        onNodeWithText(string(OmniaR.string.omnia_action_merge)).assertDoesNotExist()
+        scrollToAndClickOn(OmniaR.string.omnia_customise)
+        onNodeWithText(string(OmniaR.string.omnia_chat_rename)).assertExists()
+        scrollToAndClickOn(OmniaR.string.omnia_action_merge)
+        eventsRecorder.assertList(listOf(RoomListEvent.HideContextMenu, RoomListEvent.MergeChat(contextMenu.roomId)))
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.clickOnTile(@StringRes res: Int) {
+        onNodeWithContentDescription(string(res)).performClick()
     }
 
     private fun AndroidComposeUiTest<ComponentActivity>.string(@StringRes res: Int, vararg args: Any): String {

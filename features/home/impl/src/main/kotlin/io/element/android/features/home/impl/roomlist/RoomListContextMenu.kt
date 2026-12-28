@@ -36,6 +36,10 @@ import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.home.impl.R
+import io.element.android.features.home.impl.omnia.OmniaMenuTile
+import io.element.android.features.home.impl.omnia.OmniaMenuTiles
+import io.element.android.features.home.impl.omnia.OmniaRemindMe
+import io.element.android.features.home.impl.omnia.omniaMenuChevron
 import io.element.android.features.home.impl.omnia.readOmniaChatPhoto
 import io.element.android.libraries.designsystem.components.dialogs.TextFieldDialog
 import io.element.android.libraries.designsystem.components.list.ListItemContent
@@ -48,11 +52,8 @@ import io.element.android.libraries.designsystem.theme.components.ListItemStyle
 import io.element.android.libraries.designsystem.theme.components.ModalBottomSheet
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.matrix.api.core.RoomId
-import io.element.android.libraries.omnia.OmniaDateTimePickerDialog
 import io.element.android.libraries.omnia.OmniaMuteDuration
-import io.element.android.libraries.omnia.OmniaQuickTime
 import io.element.android.libraries.omnia.formatOmniaMuteEnd
-import io.element.android.libraries.omnia.formatOmniaTime
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.coroutines.launch
 import io.element.android.libraries.omnia.R as OmniaR
@@ -218,30 +219,8 @@ private fun RoomListModalBottomSheetContent(
     }
     // Omnia: whether the mute durations are shown.
     var showMuteDurations by remember { mutableStateOf(false) }
-    // Omnia: whether the reminder times are shown.
-    var showReminderTimes by remember { mutableStateOf(false) }
-    var showReminderPicker by remember { mutableStateOf(false) }
-    if (showReminderPicker) {
-        OmniaDateTimePickerDialog(
-            onPicked = { at ->
-                showReminderPicker = false
-                onReminderChange(at)
-            },
-            onDismiss = { showReminderPicker = false },
-        )
-    }
-    // Omnia: snooze, like Beeper's: hidden until then, back at the top marked unread.
-    var showSnoozeTimes by remember { mutableStateOf(false) }
-    var showSnoozePicker by remember { mutableStateOf(false) }
-    if (showSnoozePicker) {
-        OmniaDateTimePickerDialog(
-            onPicked = { at ->
-                showSnoozePicker = false
-                onSnoozeChange(at)
-            },
-            onDismiss = { showSnoozePicker = false },
-        )
-    }
+    // Omnia: whether the chat's name, photo and merging are shown.
+    var showCustomise by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -256,111 +235,76 @@ private fun RoomListModalBottomSheetContent(
                 )
             }
         )
+        // Omnia: the actions used most, side by side.
+        OmniaMenuTiles {
+            // Only the one that applies (a merged chat's unread count covers all its rooms).
+            if (contextMenu.hasNewContent) {
+                OmniaMenuTile(
+                    icon = CompoundIcons.MarkAsRead(),
+                    label = stringResource(OmniaR.string.omnia_tile_read),
+                    description = stringResource(CommonStrings.action_mark_as_read),
+                    onClick = onRoomMarkReadClick,
+                )
+            } else {
+                OmniaMenuTile(
+                    icon = CompoundIcons.MarkAsUnread(),
+                    label = stringResource(OmniaR.string.omnia_tile_unread),
+                    description = stringResource(R.string.screen_roomlist_mark_as_unread),
+                    onClick = onRoomMarkUnreadClick,
+                )
+            }
+            // Favourites are shown as Beeper's pinned chats.
+            OmniaMenuTile(
+                icon = if (contextMenu.isFavorite) CompoundIcons.PinSolid() else CompoundIcons.Pin(),
+                label = stringResource(if (contextMenu.isFavorite) OmniaR.string.omnia_pinned else OmniaR.string.omnia_pin),
+                isOn = contextMenu.isFavorite,
+                onClick = { onFavoriteChange(!contextMenu.isFavorite) },
+            )
+            // Mute for a while or for good (the durations open under the tiles).
+            OmniaMenuTile(
+                icon = if (contextMenu.isMuted) CompoundIcons.Notifications() else CompoundIcons.NotificationsOff(),
+                label = stringResource(if (contextMenu.isMuted) OmniaR.string.omnia_unmute else OmniaR.string.omnia_mute),
+                isOn = contextMenu.isMuted || showMuteDurations,
+                onClick = { if (contextMenu.isMuted) onUnmuteClick() else showMuteDurations = !showMuteDurations },
+            )
+            OmniaMenuTile(
+                icon = CompoundIcons.ExportArchive(),
+                label = stringResource(if (contextMenu.isArchived) OmniaR.string.omnia_action_unarchive else OmniaR.string.omnia_action_archive),
+                onClick = { onArchiveChange(!contextMenu.isArchived) },
+            )
+        }
+        contextMenu.mutedUntil?.takeIf { contextMenu.isMuted }?.let {
+            Text(
+                text = stringResource(OmniaR.string.omnia_muted_until, formatOmniaMuteEnd(it)),
+                style = ElementTheme.typography.fontBodySmRegular,
+                color = ElementTheme.colors.textSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        if (showMuteDurations && !contextMenu.isMuted) {
+            OmniaMuteDuration.entries.forEach { duration ->
+                ListItem(
+                    content = { Text(text = stringResource(duration.label), style = MaterialTheme.typography.bodyLarge) },
+                    modifier = Modifier.padding(start = 40.dp),
+                    onClick = { onMuteClick(duration) },
+                )
+            }
+            OmniaMenuDivider()
+        }
         // Omnia: multi-select starts here, with this chat selected.
         ListItem(
             content = { Text(text = stringResource(OmniaR.string.omnia_select), style = MaterialTheme.typography.bodyLarge) },
             leadingContent = ListItemContent.Icon(iconSource = IconSource.Vector(CompoundIcons.Check())),
             onClick = onSelectClick,
         )
-        // Omnia: only the one that applies (a merged chat's unread count covers all its rooms).
-        if (contextMenu.hasNewContent) {
-            ListItem(
-                content = {
-                    Text(
-                        text = stringResource(id = CommonStrings.action_mark_as_read),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                },
-                onClick = onRoomMarkReadClick,
-                leadingContent = ListItemContent.Icon(
-                    iconSource = IconSource.Vector(CompoundIcons.MarkAsRead())
-                ),
-            )
-        } else {
-            ListItem(
-                content = {
-                    Text(
-                        text = stringResource(id = R.string.screen_roomlist_mark_as_unread),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                },
-                onClick = onRoomMarkUnreadClick,
-                leadingContent = ListItemContent.Icon(
-                    iconSource = IconSource.Vector(CompoundIcons.MarkAsUnread())
-                ),
-            )
-        }
-        val (textResId, icon) = if (contextMenu.isFavorite) {
-            // Omnia: favourites are shown as Beeper's pinned chats.
-            OmniaR.string.omnia_pinned to CompoundIcons.PinSolid()
-        } else {
-            OmniaR.string.omnia_pin to CompoundIcons.Pin()
-        }
-        ListItem(
-            content = {
-                Text(
-                    text = stringResource(id = textResId),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            },
-            leadingContent = ListItemContent.Icon(
-                iconSource = IconSource.Vector(
-                    icon,
-                )
-            ),
-            trailingContent = ListItemContent.Switch(
-                checked = contextMenu.isFavorite,
-            ),
-            onClick = {
-                onFavoriteChange(!contextMenu.isFavorite)
-            },
+        // Omnia: reminders and snoozes, like Beeper.
+        OmniaRemindMe(
+            reminderAt = contextMenu.reminderAt,
+            isSnoozed = contextMenu.isSnoozed,
+            onReminderChange = onReminderChange,
+            onSnoozeChange = onSnoozeChange,
         )
-        // Omnia: mute for a while or for good; a muted chat offers Unmute, saying when a timed mute ends.
-        if (contextMenu.isMuted) {
-            ListItem(
-                content = {
-                    Text(text = stringResource(OmniaR.string.omnia_unmute), style = MaterialTheme.typography.bodyLarge)
-                },
-                supportingContent = contextMenu.mutedUntil?.let {
-                    { Text(stringResource(OmniaR.string.omnia_muted_until, formatOmniaMuteEnd(it))) }
-                },
-                leadingContent = ListItemContent.Icon(iconSource = IconSource.Vector(CompoundIcons.Notifications())),
-                onClick = onUnmuteClick,
-            )
-        } else {
-            ListItem(
-                content = {
-                    Text(text = stringResource(OmniaR.string.omnia_mute), style = MaterialTheme.typography.bodyLarge)
-                },
-                leadingContent = ListItemContent.Icon(iconSource = IconSource.Vector(CompoundIcons.NotificationsOff())),
-                onClick = { showMuteDurations = !showMuteDurations },
-            )
-            if (showMuteDurations) {
-                OmniaMuteDuration.entries.forEach { duration ->
-                    ListItem(
-                        content = { Text(text = stringResource(duration.label), style = MaterialTheme.typography.bodyLarge) },
-                        modifier = Modifier.padding(start = 40.dp),
-                        onClick = { onMuteClick(duration) },
-                    )
-                }
-            }
-        }
-        OmniaMenuDivider()
-        ListItem(
-            content = {
-                Text(
-                    text = stringResource(id = if (contextMenu.isArchived) OmniaR.string.omnia_action_unarchive else OmniaR.string.omnia_action_archive),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            },
-            leadingContent = ListItemContent.Icon(
-                iconSource = IconSource.Vector(CompoundIcons.ExportArchive())
-            ),
-            onClick = {
-                onArchiveChange(!contextMenu.isArchived)
-            },
-        )
-        // Omnia: low priority and archive, like Beeper.
+        // Omnia: low priority, like Beeper.
         ListItem(
             content = {
                 Text(
@@ -391,73 +335,6 @@ private fun RoomListModalBottomSheetContent(
             ),
             onClick = onFolderClick,
         )
-        // Omnia: reminders, like Beeper.
-        ListItem(
-            content = {
-                Text(
-                    text = contextMenu.reminderAt?.takeIf { !contextMenu.isSnoozed }
-                        ?.let { stringResource(OmniaR.string.omnia_reminder_set, formatOmniaTime(it)) }
-                        ?: stringResource(OmniaR.string.omnia_remind_me),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            },
-            leadingContent = ListItemContent.Icon(iconSource = IconSource.Vector(CompoundIcons.Time())),
-            onClick = { showReminderTimes = !showReminderTimes },
-        )
-        if (showReminderTimes) {
-            OmniaQuickTime.entries.forEach { time ->
-                ListItem(
-                    content = { Text(text = stringResource(time.label), style = MaterialTheme.typography.bodyLarge) },
-                    modifier = Modifier.padding(start = 40.dp),
-                    onClick = { onReminderChange(time.at()) },
-                )
-            }
-            ListItem(
-                content = { Text(text = stringResource(OmniaR.string.omnia_picker_custom), style = MaterialTheme.typography.bodyLarge) },
-                modifier = Modifier.padding(start = 40.dp),
-                onClick = { showReminderPicker = true },
-            )
-            if (contextMenu.reminderAt != null && !contextMenu.isSnoozed) {
-                ListItem(
-                    content = { Text(text = stringResource(OmniaR.string.omnia_reminder_clear), style = MaterialTheme.typography.bodyLarge) },
-                    modifier = Modifier.padding(start = 40.dp),
-                    onClick = { onReminderChange(null) },
-                )
-            }
-        }
-        ListItem(
-            content = {
-                Text(
-                    text = contextMenu.reminderAt?.takeIf { contextMenu.isSnoozed }
-                        ?.let { stringResource(OmniaR.string.omnia_snoozed_until, formatOmniaTime(it)) }
-                        ?: stringResource(OmniaR.string.omnia_snooze),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            },
-            leadingContent = ListItemContent.Icon(iconSource = IconSource.Vector(CompoundIcons.NotificationsOff())),
-            onClick = { showSnoozeTimes = !showSnoozeTimes },
-        )
-        if (showSnoozeTimes) {
-            OmniaQuickTime.entries.forEach { time ->
-                ListItem(
-                    content = { Text(text = stringResource(time.label), style = MaterialTheme.typography.bodyLarge) },
-                    modifier = Modifier.padding(start = 40.dp),
-                    onClick = { onSnoozeChange(time.at()) },
-                )
-            }
-            ListItem(
-                content = { Text(text = stringResource(OmniaR.string.omnia_picker_custom), style = MaterialTheme.typography.bodyLarge) },
-                modifier = Modifier.padding(start = 40.dp),
-                onClick = { showSnoozePicker = true },
-            )
-            if (contextMenu.isSnoozed) {
-                ListItem(
-                    content = { Text(text = stringResource(OmniaR.string.omnia_unsnooze), style = MaterialTheme.typography.bodyLarge) },
-                    modifier = Modifier.padding(start = 40.dp),
-                    onClick = { onSnoozeChange(null) },
-                )
-            }
-        }
         // Omnia: hidden chats only show in the bottom bar's Hidden view.
         ListItem(
             content = {
@@ -471,73 +348,89 @@ private fun RoomListModalBottomSheetContent(
             ),
             onClick = { onHiddenChange(!contextMenu.isHidden) },
         )
-        OmniaMenuDivider()
-        // Omnia: the chat's own name and photo, shown in omnia only.
+        // Omnia: what's changed once per chat, if at all, is behind one row.
         ListItem(
-            content = { Text(text = stringResource(OmniaR.string.omnia_chat_rename), style = MaterialTheme.typography.bodyLarge) },
+            content = { Text(text = stringResource(OmniaR.string.omnia_customise), style = MaterialTheme.typography.bodyLarge) },
+            supportingContent = { Text(stringResource(OmniaR.string.omnia_customise_hint)) },
             leadingContent = ListItemContent.Icon(iconSource = IconSource.Vector(CompoundIcons.Edit())),
-            onClick = { showRenameDialog = true },
+            trailingContent = omniaMenuChevron(showCustomise),
+            onClick = { showCustomise = !showCustomise },
         )
-        if (contextMenu.hasOwnName) {
+        if (showCustomise) {
+            // Omnia: the chat's own name and photo, shown in omnia only.
             ListItem(
-                content = { Text(text = stringResource(OmniaR.string.omnia_chat_reset_name), style = MaterialTheme.typography.bodyLarge) },
-                leadingContent = ListItemContent.Icon(iconSource = IconSource.Vector(CompoundIcons.Close())),
-                onClick = { onRenameChat("") },
+                modifier = Modifier.padding(start = 24.dp),
+                content = { Text(text = stringResource(OmniaR.string.omnia_chat_rename), style = MaterialTheme.typography.bodyLarge) },
+                leadingContent = ListItemContent.Icon(iconSource = IconSource.Vector(CompoundIcons.Edit())),
+                onClick = { showRenameDialog = true },
             )
-        }
-        ListItem(
-            content = { Text(text = stringResource(OmniaR.string.omnia_chat_change_photo), style = MaterialTheme.typography.bodyLarge) },
-            leadingContent = ListItemContent.Icon(iconSource = IconSource.Vector(CompoundIcons.Image())),
-            onClick = { photoPicker?.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-        )
-        if (contextMenu.hasOwnPhoto) {
-            ListItem(
-                content = { Text(text = stringResource(OmniaR.string.omnia_chat_reset_photo), style = MaterialTheme.typography.bodyLarge) },
-                leadingContent = ListItemContent.Icon(iconSource = IconSource.Vector(CompoundIcons.Close())),
-                onClick = { onChatPhotoChange(null) },
-            )
-        }
-        // Omnia: merge one person's chats on different networks, like Beeper. A merged chat's picker can also take one out.
-        ListItem(
-            content = {
-                Text(
-                    text = stringResource(id = OmniaR.string.omnia_action_merge),
-                    style = MaterialTheme.typography.bodyLarge,
+            if (contextMenu.hasOwnName) {
+                ListItem(
+                modifier = Modifier.padding(start = 24.dp),
+                    content = { Text(text = stringResource(OmniaR.string.omnia_chat_reset_name), style = MaterialTheme.typography.bodyLarge) },
+                    leadingContent = ListItemContent.Icon(iconSource = IconSource.Vector(CompoundIcons.Close())),
+                    onClick = { onRenameChat("") },
                 )
-            },
-            leadingContent = ListItemContent.Icon(
-                iconSource = IconSource.Vector(CompoundIcons.Link())
-            ),
-            onClick = onMergeClick,
-        )
-        if (contextMenu.suggestedMergeRoomId != null) {
+            }
             ListItem(
+                modifier = Modifier.padding(start = 24.dp),
+                content = { Text(text = stringResource(OmniaR.string.omnia_chat_change_photo), style = MaterialTheme.typography.bodyLarge) },
+                leadingContent = ListItemContent.Icon(iconSource = IconSource.Vector(CompoundIcons.Image())),
+                onClick = { photoPicker?.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            )
+            if (contextMenu.hasOwnPhoto) {
+                ListItem(
+                modifier = Modifier.padding(start = 24.dp),
+                    content = { Text(text = stringResource(OmniaR.string.omnia_chat_reset_photo), style = MaterialTheme.typography.bodyLarge) },
+                    leadingContent = ListItemContent.Icon(iconSource = IconSource.Vector(CompoundIcons.Close())),
+                    onClick = { onChatPhotoChange(null) },
+                )
+            }
+            // Omnia: merge one person's chats on different networks, like Beeper. A merged chat's picker can also take one out.
+            ListItem(
+                modifier = Modifier.padding(start = 24.dp),
                 content = {
                     Text(
-                        text = stringResource(id = OmniaR.string.omnia_action_merge_suggested, contextMenu.suggestedMergeName.orEmpty()),
+                        text = stringResource(id = OmniaR.string.omnia_action_merge),
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 },
-                supportingContent = { Text(stringResource(id = OmniaR.string.omnia_action_merge_suggested_hint)) },
                 leadingContent = ListItemContent.Icon(
                     iconSource = IconSource.Vector(CompoundIcons.Link())
                 ),
-                onClick = onMergeWithSuggestedClick,
+                onClick = onMergeClick,
             )
-        }
-        if (contextMenu.isMerged) {
-            ListItem(
-                content = {
-                    Text(
-                        text = stringResource(id = OmniaR.string.omnia_action_unmerge),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                },
-                leadingContent = ListItemContent.Icon(
-                    iconSource = IconSource.Vector(CompoundIcons.Close())
-                ),
-                onClick = onUnmergeClick,
-            )
+            if (contextMenu.suggestedMergeRoomId != null) {
+                ListItem(
+                modifier = Modifier.padding(start = 24.dp),
+                    content = {
+                        Text(
+                            text = stringResource(id = OmniaR.string.omnia_action_merge_suggested, contextMenu.suggestedMergeName.orEmpty()),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    },
+                    supportingContent = { Text(stringResource(id = OmniaR.string.omnia_action_merge_suggested_hint)) },
+                    leadingContent = ListItemContent.Icon(
+                        iconSource = IconSource.Vector(CompoundIcons.Link())
+                    ),
+                    onClick = onMergeWithSuggestedClick,
+                )
+            }
+            if (contextMenu.isMerged) {
+                ListItem(
+                modifier = Modifier.padding(start = 24.dp),
+                    content = {
+                        Text(
+                            text = stringResource(id = OmniaR.string.omnia_action_unmerge),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    },
+                    leadingContent = ListItemContent.Icon(
+                        iconSource = IconSource.Vector(CompoundIcons.Close())
+                    ),
+                    onClick = onUnmergeClick,
+                )
+            }
         }
         ListItem(
             content = {

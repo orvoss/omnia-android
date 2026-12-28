@@ -117,6 +117,8 @@ Nothing from groups B, C or D has been tested on a phone yet; only the unit test
 
 ## B. Chat list
 
+- **Two panes** (tablets, open foldables): photos and videos open in the chat's pane, not over the whole window, and the
+  chats under the open one (one opened from a link in another) keep running, as on screen. Only tried on an emulator.
 - **Codes** (verification codes): a chat goes to the Codes list while its latest message looks like a one-time code
   (a word like "code", "OTP", "verify" or "PIN" and a 4-8 digit number); codes made of letters aren't found. Chats
   you've sent a message in (a double-puppeted one from a bridged app counts; one sent from the network's own app without
@@ -177,7 +179,7 @@ Nothing from groups B, C or D has been tested on a phone yet; only the unit test
   chats with reminders, soonest first, and those chats show the reminder's time on the chat list. Alarms are inexact (Android may delay them a few minutes);
   they're set again when the phone restarts, and one that came due while it was off shows straight away (if less than
   a day late). A reminder set on another device is picked up within seconds while Omnia is running.
-- **Snooze** hides a chat until its time (or until a new message), then brings it back at the top of the inbox, marked
+- **Snooze** (Remind me with "Hide Until Then" on) hides a chat until its time (or until a new message), then brings it back at the top of the inbox, marked
   unread, until it's read. Snoozed chats are listed in Reminders. A chat has one reminder or one snooze, not both. The
   chat only comes back while omnia is open (the notification still comes on time), and a folder's preview still shows
   the snoozed chat's messages. Multi-select supports Snooze with quick times or a custom date/time picker.

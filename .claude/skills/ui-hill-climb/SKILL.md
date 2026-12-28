@@ -64,12 +64,8 @@ starts a throwaway Synapse and the `omnia-e2e` AVD (wiped every run), signs in, 
 chats every time (`seed()`), fixes the status bar (demo mode) and drives Maestro flows (`flows/ui_*.yaml`). If a flow
 fails, its log and `failure.png` are in `build/omnia-ui-shots/`. Round 0 goes to `.ui-climb/baseline/` too.
 
-`.ui-climb/config.md` overrides the defaults here. Since 2026-11-14 it asks for dark screens of the clean layout only:
-run `ui_shots.py --dark --clean` into `round-N/ours` (4 shots, Settings included) and skip the second run below.
-
-Otherwise both omnia layouts are judged each round: the default run into `round-N/ours`, then `--clean` into
-`round-N/variant-clean` (the round script includes `variant-*` folders); copy `ours/settings-light.png` there, as
-`--clean` doesn't shoot Settings (the same in both). The emulator's GPU emulation sometimes crashes ("Device ... is
+`.ui-climb/config.md` overrides the defaults here. Since 2026-11-14 it asks for dark screens only: run `ui_shots.py --dark`
+into `round-N/ours`. There is one layout since 2026-12-29 (no `--clean`, no `variant-clean`). The emulator's GPU emulation sometimes crashes ("Device ... is
 unreachable" in a flow's log): run the capture again, up to twice.
 
 **Look at the six PNGs yourself before judging.** Fix anything plainly broken (clipped text, a wrong screen, a

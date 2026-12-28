@@ -8,14 +8,17 @@
 
 package io.element.android.appnav
 
+import android.content.Context
 import android.os.Parcelable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.lifecycleScope
 import com.bumble.appyx.core.composable.PermanentChild
 import com.bumble.appyx.core.lifecycle.subscribe
@@ -80,6 +83,7 @@ import io.element.android.libraries.core.meta.BuildMeta
 import io.element.android.libraries.designsystem.theme.ElementThemeApp
 import io.element.android.libraries.designsystem.utils.snackbar.SnackbarDispatcher
 import io.element.android.libraries.di.SessionScope
+import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.di.annotations.SessionCoroutineScope
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.matrix.api.MatrixClient
@@ -161,10 +165,14 @@ class LoggedInFlowNode(
     loggedInEventProcessorFactory: LoggedInEventProcessor.Factory,
     // Omnia: resolve secondary rooms of a merged chat to its main room when opening a chat.
     private val omniaMergedChats: OmniaMergedChats,
+    // Omnia: the chat list beside the open chat on a wide window (OmniaTwoPane).
+    @ApplicationContext context: Context,
+    private val omniaPanes: OmniaPanesOnScreenResolver = OmniaPanesOnScreenResolver(context.resources.configuration.omniaHasTwoPanes()),
 ) : BaseFlowNode<LoggedInFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = NavTarget.Placeholder,
         savedStateMap = buildContext.savedStateMap,
+        screenResolver = omniaPanes,
     ),
     permanentNavModel = PermanentNavModel(
         navTargets = setOf(NavTarget.LoggedInPermanent),
@@ -325,7 +333,8 @@ class LoggedInFlowNode(
                             attachRoom(
                                 roomIdOrAlias = roomId.toRoomIdOrAlias(),
                                 initialElement = RoomNavigationTarget.Root(joinedRoom = joinedRoom, eventId = eventId),
-                                clearBackstack = false,
+                                // Omnia: beside the list, a chat takes the open one's place; back goes to no chat.
+                                clearBackstack = omniaPanes.hasTwoPanes,
                             )
                         }
                     }
@@ -706,7 +715,23 @@ class LoggedInFlowNode(
                     ) { contentModifier ->
                         Box(modifier = contentModifier) {
                             val ftueState by ftueService.state.collectAsState()
-                            BackstackView(transitionHandler = rememberLoggedInFlowTransitionHandler(backstack))
+                            // Omnia: on a wide window the chat list stays beside what's opened from it.
+                            val configuration = LocalConfiguration.current
+                            val hasTwoPanes = configuration.omniaHasTwoPanes()
+                            LaunchedEffect(hasTwoPanes) {
+                                if (omniaPanes.hasTwoPanes != hasTwoPanes) {
+                                    omniaPanes.hasTwoPanes = hasTwoPanes
+                                    backstack.accept(OmniaPanesChanged())
+                                }
+                            }
+                            if (hasTwoPanes) {
+                                val listWidth = omniaListPaneWidth(configuration.screenWidthDp)
+                                OmniaTwoPaneBox(backstack = backstack, listWidth = listWidth) {
+                                    BackstackView(transitionHandler = rememberOmniaTwoPaneTransitionHandler(backstack, listWidth))
+                                }
+                            } else {
+                                BackstackView(transitionHandler = rememberLoggedInFlowTransitionHandler(backstack))
+                            }
                             if (ftueState is FtueState.Complete) {
                                 PermanentChild(permanentNavModel = permanentNavModel, navTarget = NavTarget.LoggedInPermanent)
                             }

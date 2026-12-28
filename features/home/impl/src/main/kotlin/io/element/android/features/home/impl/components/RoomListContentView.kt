@@ -94,7 +94,6 @@ import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.utils.OnVisibleRangeChangeEffect
 import io.element.android.libraries.fullscreenintent.api.FullScreenIntentPermissionsEvent
 import io.element.android.libraries.omnia.OmniaFolder
-import io.element.android.libraries.omnia.omniaCleanLayout
 import io.element.android.libraries.push.api.battery.BatteryOptimizationEvent
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
@@ -526,10 +525,6 @@ private fun RoomsViewList(
                         },
                         onOmniaDrop = handleDrop.takeIf { omniaDragEnabled },
                     )
-                }
-                // Omnia: Beeper's hairline divider, starting where the chat's text starts; none in the clean layout.
-                if (index != state.summaries.lastIndex && !omniaCleanLayout()) {
-                    HorizontalDivider(modifier = Modifier.padding(start = if (room.omniaFolderParentId != null) 88.dp else 76.dp), thickness = 0.5.dp)
                 }
             }
         }

@@ -6,12 +6,11 @@ so every round shows the same screens with the same data, never the owner's acco
 
   inbox-light.png  inbox-dark.png  chat-light.png  chat-dark.png  menu-dark.png  settings-light.png
 
-With --clean, in the clean layout (Settings → Colours and chat style → Clean layout) instead of Beeper's, and without
-settings-light.png (Settings is the same in both).
-
 With --dark, only the dark screens: inbox-dark.png  chat-dark.png  menu-dark.png  settings-dark.png (the owner judges
-dark mode only since 2026-11-14). With --clean as well, settings-dark.png is shot too: the switch is set before the app
-starts, so the profile menu is still opened only once.
+dark mode only since 2026-11-14), and the chat list's long-press menu, chatmenu-dark.png.
+
+With --dark --tablet, also the emulator's window as a tablet's (1280 x 800 dp): tablet-inbox.png and
+tablet-chat.png, the chat beside the list; then folded to a phone's size with the chat still open, tablet-folded.png.
 
 The APK must be the test build (see README.md). Run it with sufficient memory for the emulator; the
 skill's SKILL.md has the command.
@@ -172,33 +171,12 @@ def demo_status_bar():
     demo("-e", "command", "notifications", "-e", "visible", "false")
 
 
-def set_clean_layout():
-    """Turns on the clean layout (OmniaLayoutStyleSettings: SharedPreferences `omnia`, key `layout_style`) without the
-    UI, then stops the app so it reads it on its next start."""
-    package = device.PACKAGE
-    device.shell("am", "force-stop", package)
-    prefs = "shared_prefs/omnia.xml"
-    entry = '<string name="layout_style">Clean</string>'
-    current = device.adb("shell", f"run-as {package} cat {prefs}", check=False) or ""
-    if "</map>" in current:
-        kept = re.sub(r'<string name="layout_style">[^<]*</string>', "", current)
-        updated = kept.replace("</map>", f"{entry}</map>")
-    else:
-        updated = f"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>{entry}</map>\n"
-    # Base64 through two shells (adb's and run-as's), which would eat the XML's quotes.
-    encoded = base64.b64encode(updated.encode()).decode()
-    device.adb("shell", f"run-as {package} sh -c 'mkdir -p shared_prefs && echo {encoded} | base64 -d > {prefs}'")
-    saved = device.adb("shell", f"run-as {package} cat {prefs}")
-    assert entry in saved, f"the clean layout wasn't saved: {saved}"
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True, help="where the six PNGs go")
     parser.add_argument("--logs", type=Path, default=Path("build/omnia-ui-shots"), help="Maestro and emulator logs")
-    parser.add_argument("--clean", action="store_true",
-                        help="in the clean layout (OmniaLayoutStyle); no settings-light.png, which is the same in both")
+    parser.add_argument("--tablet", action="store_true", help="with --dark: also the two-pane layout, on a tablet-sized window")
     parser.add_argument("--dark", action="store_true", help="only the dark screens, settings-dark.png included")
     args = parser.parse_args()
 
@@ -220,6 +198,18 @@ def main():
             seed(server)
             demo_status_bar()
 
+            def tablet_shots():
+                device.shell("wm", "size", "2560x1600")
+                device.shell("wm", "density", "320")
+                ctx.flow("ui_inbox", name=FEATURED)
+                shot("tablet-inbox")
+                ctx.flow("open_chat", name=FEATURED)
+                ctx.flow("wait_text", text="You're the best. See you there!")
+                shot("tablet-chat")
+                device.shell("wm", "size", "1080x2400")
+                device.shell("wm", "density", "420")
+                shot("tablet-folded")
+
             def shot(name):
                 time.sleep(2)
                 emulator.screenshot(out / f"{name}.png")
@@ -227,15 +217,13 @@ def main():
 
             # Opening the profile menu (a popup window) crashes the emulator's GPU emulation now and then (swiftshader,
             # "DisplaySurfaceGlContextHelper context was preempted"; most runs on 2026-11-13 after the message menu's
-            # blur or a second opening). So it's opened at most once, before the message menu, and with --clean not at
-            # all: the switch is set in the app's preferences (the test build is debuggable) and Settings, the same in
-            # both layouts, isn't shot (copy the default run's settings-light.png).
+            # blur or a second opening). So it's opened at most once, before the message menu.
             if args.dark:
                 set_theme(True)
-                if args.clean:
-                    set_clean_layout()
                 ctx.flow("ui_inbox", name=FEATURED)
                 shot("inbox-dark")
+                ctx.flow("ui_chat_menu", name=FEATURED)
+                shot("chatmenu-dark")
                 ctx.flow("ui_settings")
                 shot("settings-dark")
                 ctx.flow("open_chat", name=FEATURED)
@@ -243,16 +231,15 @@ def main():
                 shot("chat-dark")
                 ctx.flow("ui_message_menu", text="Perfect.*")
                 shot("menu-dark")
+                if args.tablet:
+                    tablet_shots()
                 ok = True
                 return 0
             set_theme(False)
-            if args.clean:
-                set_clean_layout()
             ctx.flow("ui_inbox", name=FEATURED)
             shot("inbox-light")
-            if not args.clean:
-                ctx.flow("ui_settings")
-                shot("settings-light")
+            ctx.flow("ui_settings")
+            shot("settings-light")
             set_theme(True)
             ctx.flow("ui_inbox", name=FEATURED)
             shot("inbox-dark")

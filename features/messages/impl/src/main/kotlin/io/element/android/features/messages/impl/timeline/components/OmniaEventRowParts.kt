@@ -7,73 +7,46 @@
 
 package io.element.android.features.messages.impl.timeline.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import io.element.android.compound.theme.ElementTheme
 import io.element.android.features.messages.impl.omnia.LocalOmniaMessageNetwork
 import io.element.android.features.messages.impl.omnia.LocalOmniaTelegramButtons
 import io.element.android.features.messages.impl.omnia.OmniaMessageNetworkBadge
 import io.element.android.features.messages.impl.omnia.OmniaTelegramButtonRows
 import io.element.android.features.messages.impl.omnia.hasOmniaBubbleFooter
 import io.element.android.features.messages.impl.omnia.hasOmniaRows
-import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.TimelineRoomInfo
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
 import io.element.android.features.messages.impl.timeline.model.event.isEdited
-import io.element.android.features.messages.impl.timeline.protection.TimelineProtectionState
 import io.element.android.libraries.designsystem.colors.AvatarColorsProvider
 import io.element.android.libraries.designsystem.components.avatar.Avatar
 import io.element.android.libraries.designsystem.components.avatar.AvatarData
 import io.element.android.libraries.designsystem.components.avatar.AvatarType
 import io.element.android.libraries.designsystem.theme.OmniaAppearance
-import io.element.android.libraries.designsystem.theme.messageFromOtherBackground
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileDetails
-import io.element.android.libraries.matrix.api.timeline.item.event.mediaSources
-import io.element.android.libraries.matrix.ui.media.contentvalidation.collectOverallState
-import io.element.android.libraries.matrix.ui.media.contentvalidation.rememberEventContentValidationState
-import io.element.android.libraries.matrix.ui.messages.reply.InReplyToDetails
-import io.element.android.libraries.matrix.ui.messages.reply.InReplyToView
 import io.element.android.libraries.matrix.ui.messages.reply.content
 import io.element.android.libraries.matrix.ui.messages.reply.eventId
 import io.element.android.libraries.matrix.ui.messages.sender.SenderName
 import io.element.android.libraries.matrix.ui.messages.sender.SenderNameMode
 import io.element.android.libraries.omnia.OmniaDisplayNames
-import io.element.android.libraries.omnia.omniaCleanLayout
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
-import io.element.android.libraries.ui.utils.a11y.isTalkbackActive
 
 // Omnia's parts of a timeline message's row (Beeper's layout), drawn from small hooks in TimelineItemEventRow.
-
-// How far the quote of the message replied to is indented from the bubble, and how far the bubble covers it.
-// Room beside the quoted message for Beeper's curved line into the reply (omniaReplyHook).
-internal val OMNIA_REPLY_INDENT = 18.dp
-internal val OMNIA_REPLY_OVERLAP = 8.dp
 
 /** The sender's name above a group of their messages (the avatar is beside the group's last message). */
 @Composable
@@ -97,7 +70,7 @@ internal fun OmniaSenderName(
     )
 }
 
-/** The sender's avatar beside the last message of their group (hidden in 1-on-1 DMs in the clean layout; not for your own messages). */
+/** The sender's avatar beside the last message of their group (hidden in 1-on-1 DMs; not for your own messages). */
 @Composable
 internal fun OmniaSenderAvatar(
     event: TimelineItem.Event,
@@ -117,87 +90,7 @@ internal fun OmniaSenderAvatar(
     )
 }
 
-/** The message replied to, above the reply's bubble, as a dimmer bubble the reply partly covers. */
-@Composable
-internal fun OmniaInReplyToAbove(
-    event: TimelineItem.Event,
-    timelineProtectionState: TimelineProtectionState,
-    eventSink: (TimelineEvent.TimelineItemEvent) -> Unit,
-    inReplyToClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val inReplyTo = event.inReplyTo ?: return
-    // The clean layout quotes it inside the reply's bubble instead (Element's).
-    if (omniaCleanLayout()) return
-    val hookColor = ElementTheme.colors.borderInteractiveSecondary
-    OmniaInReplyTo(
-        inReplyTo = inReplyTo,
-        timelineProtectionState = timelineProtectionState,
-        eventSink = eventSink,
-        inReplyToClick = inReplyToClick,
-        modifier = modifier.omniaReplyHook(isMine = event.isMine, color = hookColor),
-    )
-}
-
-/**
- * Beeper's line from the quoted message into the reply: out of the quote's side (the start for others' messages, the end
- * for the user's own), curving down through the indent to under the reply's bubble, which covers its end.
- */
-private fun Modifier.omniaReplyHook(isMine: Boolean, color: Color): Modifier = drawBehind {
-    val stroke = 2.dp.toPx()
-    val radius = 7.dp.toPx()
-    val x = if (isMine) size.width + OMNIA_REPLY_INDENT.toPx() / 2 else -OMNIA_REPLY_INDENT.toPx() / 2
-    val edge = if (isMine) size.width else 0f
-    val y = size.height * 0.4f
-    val towards = if (isMine) -1f else 1f
-    val path = Path().apply {
-        moveTo(edge, y)
-        lineTo(x + towards * radius, y)
-        quadraticTo(x, y, x, y + radius)
-        lineTo(x, size.height)
-    }
-    drawPath(path, color, style = Stroke(width = stroke, cap = StrokeCap.Round))
-}
-
-@Composable
-private fun OmniaInReplyTo(
-    inReplyTo: InReplyToDetails,
-    timelineProtectionState: TimelineProtectionState,
-    eventSink: (TimelineEvent.TimelineItemEvent) -> Unit,
-    inReplyToClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val contentValidationState = rememberEventContentValidationState(eventId = inReplyTo.eventId(), eventContent = inReplyTo.content())
-    val currentContentValidationState by contentValidationState.collectOverallState()
-    val updatedEventSink by rememberUpdatedState(eventSink)
-    LaunchedEffect(inReplyTo) {
-        val mediaSources = inReplyTo.content()?.mediaSources() ?: return@LaunchedEffect
-        updatedEventSink(TimelineEvent.ValidateMedia(inReplyTo.eventId(), mediaSources, contentValidationState))
-    }
-    val shape = RoundedCornerShape(16.dp)
-    val contentHasError = currentContentValidationState.hasError() || inReplyTo is InReplyToDetails.Error
-    val background = if (contentHasError) ElementTheme.colors.bgCriticalSubtle else ElementTheme.colors.messageFromOtherBackground.copy(alpha = 0.55f)
-    val maxWidth = LocalConfiguration.current.screenWidthDp.dp * 0.65f
-    val clickModifier = if (isTalkbackActive() || inReplyTo is InReplyToDetails.Error) Modifier else Modifier.clickable(onClick = inReplyToClick)
-    Box(
-        modifier = modifier
-            .widthIn(max = maxWidth)
-            .clip(shape)
-            .background(background)
-            .then(clickModifier)
-            .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp + OMNIA_REPLY_OVERLAP)
-            .alpha(0.75f)
-    ) {
-        InReplyToView(
-            inReplyTo = inReplyTo,
-            contentValidationValue = currentContentValidationState,
-            hideImage = timelineProtectionState.hideMediaContent(inReplyTo.eventId()),
-            backgroundColor = Color.Transparent,
-        )
-    }
-}
-
-/** A quote's bar on its leading edge (the reply's quote inside its bubble, in the clean layout). */
+/** A quote's bar on its leading edge (the reply's quote inside its bubble). */
 internal fun Modifier.omniaQuoteBar(color: Color): Modifier = drawBehind {
     val width = 3.dp.toPx()
     val x = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
@@ -264,9 +157,8 @@ internal fun omniaIsNamedAfterSender(roomName: String?, senderProfile: ProfileDe
 }
 
 /**
- * Omnia: in the clean layout, 1-on-1 DMs (native or bridged) hide the repeated left avatar beside each incoming group,
+ * Omnia: 1-on-1 DMs (native or bridged) hide the repeated left avatar beside each incoming group,
  * reclaiming horizontal space since the person's photo is already in the top bar.
  */
-@Composable
 internal fun omniaHidesIncomingAvatar(timelineRoomInfo: TimelineRoomInfo, event: TimelineItem.Event): Boolean =
-    omniaCleanLayout() && (timelineRoomInfo.isDm || omniaIsNamedAfterSender(timelineRoomInfo.name, event.senderProfile))
+    timelineRoomInfo.isDm || omniaIsNamedAfterSender(timelineRoomInfo.name, event.senderProfile)

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,7 +52,6 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.room.RoomNotificationMode
 import io.element.android.libraries.omnia.NetworkBadge
 import io.element.android.libraries.omnia.OmniaNetwork
-import io.element.android.libraries.omnia.omniaCleanLayout
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import io.element.android.libraries.omnia.R as OmniaR
@@ -65,7 +63,7 @@ private val pinnedItemWidth = 84.dp
 /**
  * Omnia: pinned (favourite) chats as circles above the chat list, like Beeper: one row, which scrolls sideways when
  * there are more than fit (two rows of big circles took a third of the screen). Up to [PINNED_PER_SCREEN] share the
- * width centred. In the clean layout they sit under a subtle "Pinned" eyebrow with a hairline separator below. A pinned
+ * width centred. They sit under a subtle "Pinned" eyebrow with a hairline separator below. A pinned
  * folder is a circle too, with the folder icon.
  */
 @Composable
@@ -128,40 +126,27 @@ fun OmniaPinnedChats(
         }
         return
     }
-    val clean = omniaCleanLayout()
-    if (clean) {
-        Column(modifier = modifier.fillMaxWidth().then(dropModifier)) {
-            Text(
-                text = stringResource(OmniaR.string.omnia_pinned),
-                style = ElementTheme.typography.fontBodyXsMedium,
-                color = ElementTheme.colors.textSecondary,
-                modifier = Modifier.padding(start = 16.dp, top = 4.dp),
-            )
-            PinnedChatsRow(
-                chats = chats,
-                onClick = onClick,
-                onLongClick = onLongClick,
-                selected = selected,
-                dragState = dragState,
-                verticalPadding = 2.dp,
-            )
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = ElementTheme.colors.borderDisabled.copy(alpha = 0.45f),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-        }
-        return
+    Column(modifier = modifier.fillMaxWidth().then(dropModifier)) {
+        Text(
+            text = stringResource(OmniaR.string.omnia_pinned),
+            style = ElementTheme.typography.fontBodyXsMedium,
+            color = ElementTheme.colors.textSecondary,
+            modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+        )
+        PinnedChatsRow(
+            chats = chats,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            selected = selected,
+            dragState = dragState,
+            verticalPadding = 2.dp,
+        )
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = ElementTheme.colors.borderDisabled.copy(alpha = 0.45f),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
     }
-    PinnedChatsRow(
-        chats = chats,
-        onClick = onClick,
-        onLongClick = onLongClick,
-        selected = selected,
-        dragState = dragState,
-        verticalPadding = 4.dp,
-        modifier = modifier.then(dropModifier),
-    )
 }
 
 @Composable
@@ -227,10 +212,6 @@ private fun PinnedChat(
     val isMuted = chat.userDefinedNotificationMode == RoomNotificationMode.MUTE
     val isUnread = chat.hasNewContent && !isMuted
     val isExpandedFolder = chat.omniaFolder?.isExpanded == true
-    val clean = omniaCleanLayout()
-    // Beeper shows an unread pinned chat's latest message in a bubble over the top of its circle; the clean layout doesn't.
-    val preview = chat.latestEvent.content()?.toString()?.trim().orEmpty()
-    val showBubble = !clean && isUnread && preview.isNotEmpty()
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
@@ -244,30 +225,10 @@ private fun PinnedChat(
                 }
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            // Beeper's: room above the circle for the bubble, inside the clip.
-            .padding(top = if (clean) 10.dp else 28.dp, bottom = 6.dp, start = 4.dp, end = 4.dp),
+            .padding(top = 10.dp, bottom = 6.dp, start = 4.dp, end = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // The bubble is centred over the circle, and may be wider than it without pushing the circle aside.
-        Box(contentAlignment = Alignment.TopCenter) {
-            PinnedCircle(chat = chat, isUnread = isUnread, isMuted = isMuted, showCount = !showBubble, isSelected = isSelected)
-            if (showBubble) {
-                Text(
-                    text = preview,
-                    style = ElementTheme.typography.fontBodyXsRegular,
-                    color = ElementTheme.colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        // Clear of the ring (it covered its top: the UI hill climb jury, twice).
-                        .offset(y = (-25).dp)
-                        .widthIn(max = pinnedItemWidth)
-                        .border(1.5.dp, ElementTheme.colors.bgCanvasDefault, RoundedCornerShape(10.dp))
-                        .background(ElementTheme.colors.bgSubtleSecondary, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                )
-            }
-        }
+        PinnedCircle(chat = chat, isUnread = isUnread, isMuted = isMuted, isSelected = isSelected)
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = chat.name.orEmpty(),
@@ -280,9 +241,9 @@ private fun PinnedChat(
     }
 }
 
-/** The chat's circle: an accent ring when unread, the network's badge and, unless the message bubble says it, the unread count. */
+/** The chat's circle: an accent ring when unread, the network's badge and the unread count. */
 @Composable
-private fun PinnedCircle(chat: RoomListRoomSummary, isUnread: Boolean, isMuted: Boolean, showCount: Boolean, isSelected: Boolean) {
+private fun PinnedCircle(chat: RoomListRoomSummary, isUnread: Boolean, isMuted: Boolean, isSelected: Boolean) {
     Box {
         // The padding is always there so the circles don't move when the ring comes and goes.
         Box(
@@ -312,7 +273,7 @@ private fun PinnedCircle(chat: RoomListRoomSummary, isUnread: Boolean, isMuted: 
         if (isSelected) {
             OmniaSelectedCheck(modifier = Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp))
         }
-        if (chat.hasNewContent && showCount) {
+        if (chat.hasNewContent) {
             UnreadIndicatorAtom(
                 count = chat.numberOfUnreadNotifications.takeIf { it > 0 && !isMuted } ?: 0,
                 modifier = Modifier

@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
@@ -46,7 +45,6 @@ import io.element.android.libraries.designsystem.theme.components.DropdownMenuIt
 import io.element.android.libraries.designsystem.theme.components.HorizontalDivider
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.IconButton
-import io.element.android.libraries.designsystem.theme.components.Surface
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import io.element.android.libraries.matrix.ui.model.getAvatarData
@@ -72,7 +70,7 @@ data class OmniaHomeMenu(
     val onFindMerges: () -> Unit = {},
     /** Shown as a dot in the top bar ([OmniaHealthButton]), which opens Accounts. */
     val health: OmniaHealth = OmniaHealth.Unknown,
-    /** The clean layout's search field ([OmniaSearchPill]) toggles the filter chips with this. */
+    /** The search field ([OmniaSearchPill]) toggles the filter chips with this. */
     val filtersShown: Boolean = false,
     val onToggleFilters: () -> Unit = {},
     /** A long press on the title opens Hidden, which isn't listed anywhere, so nobody holding the phone sees it exists. */
@@ -264,29 +262,6 @@ fun OmniaHealthButton(health: OmniaHealth, onClick: () -> Unit) {
                 .background(color, CircleShape)
                 .semantics { contentDescription = description }
         )
-    }
-}
-
-/** A round floating button beside the bottom bar, like Beeper's filter and search buttons. */
-@Composable
-fun OmniaRoundBarButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit, size: Dp, selected: Boolean = false) {
-    Surface(
-        shape = CircleShape,
-        color = ElementTheme.colors.bgSubtleSecondary,
-        shadowElevation = omniaBarShadow(),
-        border = omniaBarBorder(),
-        modifier = Modifier.size(size),
-    ) {
-        IconButton(
-            onClick = onClick,
-            modifier = if (selected) Modifier.background(omniaSelectedHighlight(), CircleShape) else Modifier,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (selected) ElementTheme.colors.iconPrimary else ElementTheme.colors.iconSecondary,
-            )
-        }
     }
 }
 

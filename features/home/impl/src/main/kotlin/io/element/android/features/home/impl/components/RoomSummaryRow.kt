@@ -92,6 +92,7 @@ import io.element.android.libraries.matrix.api.user.DisplayedStatus
 import io.element.android.libraries.matrix.ui.components.DisplayNameWithStatus
 import io.element.android.libraries.matrix.ui.components.InviteSenderView
 import io.element.android.libraries.matrix.ui.model.InviteSender
+import io.element.android.libraries.omnia.LocalOmniaOpenChat
 import io.element.android.libraries.omnia.NetworkBadge
 import io.element.android.libraries.omnia.formatOmniaTime
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -310,6 +311,9 @@ private fun RoomSummaryScaffoldRow(
                         .background(ElementTheme.colors.bgAccentRest.copy(alpha = 0.10f))
                         .border(1.5.dp, ElementTheme.colors.bgAccentRest, RoundedCornerShape(10.dp))
                     omniaSelected -> Modifier.background(ElementTheme.colors.bgSubtleSecondary)
+                    // The chat open beside the list.
+                    room.roomId == LocalOmniaOpenChat.current && room.omniaFolder == null -> Modifier
+                        .background(ElementTheme.colors.bgAccentRest.copy(alpha = 0.16f))
                     else -> Modifier
                 }
             )

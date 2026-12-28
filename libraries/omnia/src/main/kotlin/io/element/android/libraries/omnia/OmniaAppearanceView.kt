@@ -195,7 +195,6 @@ fun OmniaAppearanceDialog(
                     }
                 }
                 val reactionAnimation by OmniaReactionAnimationSettings.style.collectAsState()
-                val layoutStyle by OmniaLayoutStyleSettings.style.collectAsState()
                 OmniaSettingsGroup {
                     OmniaSettingsRow(
                         title = stringResource(R.string.omnia_appearance_show_times),
@@ -229,27 +228,6 @@ fun OmniaAppearanceDialog(
                         onClick = {
                             val next = if (reactionAnimation == OmniaReactionAnimation.Google) OmniaReactionAnimation.Classic else OmniaReactionAnimation.Google
                             OmniaReactionAnimationSettings.set(context, next)
-                        },
-                    )
-                    OmniaSettingsRow(
-                        title = stringResource(R.string.omnia_appearance_clean_layout),
-                        summary = stringResource(R.string.omnia_appearance_clean_layout_description),
-                        icon = CompoundIcons.Chat(),
-                        color = OmniaSettingsStyle.Purple,
-                        trailing = {
-                            Switch(
-                                checked = layoutStyle == OmniaLayoutStyle.Clean,
-                                onCheckedChange = { checked ->
-                                    OmniaLayoutStyleSettings.set(
-                                        context,
-                                        if (checked) OmniaLayoutStyle.Clean else OmniaLayoutStyle.Beeper,
-                                    )
-                                },
-                            )
-                        },
-                        onClick = {
-                            val next = if (layoutStyle == OmniaLayoutStyle.Clean) OmniaLayoutStyle.Beeper else OmniaLayoutStyle.Clean
-                            OmniaLayoutStyleSettings.set(context, next)
                         },
                     )
                 }

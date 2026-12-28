@@ -9,17 +9,14 @@ package io.element.android.features.home.impl.omnia
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -51,13 +48,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
@@ -67,8 +62,6 @@ import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Surface
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.omnia.OmniaBottomBarLayout
-import io.element.android.libraries.omnia.omniaCleanLayout
-import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -76,11 +69,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import io.element.android.libraries.omnia.R as OmniaR
-
-/** The bottom bar's height, which is also the round filter and search buttons' size, like Beeper's. */
-internal val OMNIA_BAR_HEIGHT = 44.dp
-private val ITEM_HEIGHT = 32.dp
-private val BAR_PADDING = (OMNIA_BAR_HEIGHT - ITEM_HEIGHT) / 2
 
 /** The lists the user can put in the bottom bar; the Spaces button (which opens the sheet with all of them) is always there. */
 const val OMNIA_MAX_BAR_VIEWS = 4
@@ -180,7 +168,7 @@ class OmniaBarViews(
         private const val KEY = "bottom_bar_views"
 
         // Not Hidden: a button for it would show anyone holding the phone that there are hidden chats.
-        private val DEFAULT = persistentListOf(OmniaView.Inbox, OmniaView.Archive, OmniaView.Reminders, OmniaView.LowPriority)
+        private val DEFAULT = persistentListOf(OmniaView.Inbox, OmniaView.Archive, OmniaView.Reminders, OmniaView.People)
 
         internal fun fromIds(ids: List<String>): ImmutableList<OmniaView> =
             ids.mapNotNull { id -> OmniaView.entries.firstOrNull { it.syncId == id } }.distinct().take(OMNIA_MAX_BAR_VIEWS).toImmutableList()
@@ -204,152 +192,12 @@ fun rememberOmniaBarViews(layout: OmniaBottomBarLayout? = null): OmniaBarViews {
     return barViews
 }
 
-/**
- * Omnia: Beeper's bottom bar: a round filter button, a pill with the chosen lists and the Spaces button (which opens the
- * Spaces sheet), and a round search button. A long press on the pill opens the sheet to choose the lists.
- */
-@Composable
-fun OmniaBottomBar(
-    barViews: ImmutableList<OmniaView>,
-    selectedView: OmniaView?,
-    filtersShown: Boolean,
-    onFilterClick: () -> Unit,
-    onViewClick: (OmniaView) -> Unit,
-    onSpacesClick: () -> Unit,
-    onEditClick: () -> Unit,
-    onSearchClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OmniaRoundBarButton(
-            icon = CompoundIcons.Filter(),
-            contentDescription = stringResource(OmniaR.string.omnia_filters),
-            onClick = onFilterClick,
-            size = OMNIA_BAR_HEIGHT,
-            selected = filtersShown,
-        )
-        Surface(
-            shape = CircleShape,
-            color = ElementTheme.colors.bgSubtleSecondary,
-            shadowElevation = omniaBarShadow(),
-            border = omniaBarBorder(),
-        ) {
-            // Four items get Beeper's wide buttons; more are narrower so the bar still fits. The clean layout's are
-            // narrower still, as its selected list also shows its name.
-            val clean = omniaCleanLayout()
-            val itemWidth = when {
-                clean -> 40.dp
-                barViews.size < OMNIA_MAX_BAR_VIEWS -> 56.dp
-                else -> 48.dp
-            }
-            Row(modifier = Modifier.padding(BAR_PADDING)) {
-                barViews.forEach { view ->
-                    BarItem(
-                        icon = view.icon,
-                        contentDescription = stringResource(view.labelRes),
-                        selected = view == selectedView,
-                        showLabel = clean && view == selectedView,
-                        width = itemWidth,
-                        onClick = { onViewClick(view) },
-                        onLongClick = onEditClick,
-                    )
-                }
-                BarItem(
-                    icon = Icons.Outlined.GridView,
-                    contentDescription = stringResource(OmniaR.string.omnia_spaces),
-                    selected = false,
-                    width = itemWidth,
-                    onClick = onSpacesClick,
-                    onLongClick = onEditClick,
-                )
-            }
-        }
-        OmniaRoundBarButton(
-            icon = CompoundIcons.Search(),
-            contentDescription = stringResource(CommonStrings.action_search),
-            onClick = onSearchClick,
-            size = OMNIA_BAR_HEIGHT,
-        )
-    }
-}
-
-/**
- * Omnia: the list fades into the background behind the floating bar, so chats don't show through around it. Drawn over
- * the bottom of the chat list (`HomeView`); it takes no touches.
- */
-@Composable
-fun OmniaBottomFade(modifier: Modifier = Modifier) {
-    val canvas = ElementTheme.colors.bgCanvasDefault
-    val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            // Solid from the bar's top edge, so a row under the bar fades out rather than showing cut text (the UI hill
-            // climb jury, 2 of 3).
-            .height(navigationBar + OMNIA_BAR_HEIGHT + 16.dp + 40.dp)
-            .background(Brush.verticalGradient(0f to canvas.copy(alpha = 0f), 0.3f to canvas.copy(alpha = 0.85f), 0.5f to canvas, 1f to canvas)),
-    )
-}
-
-/** Beeper's bar floats on a shadow; the clean layout's is flat, with a hairline border. */
-@Composable
-internal fun omniaBarShadow(): Dp = if (omniaCleanLayout()) 0.dp else 4.dp
-
-@Composable
-internal fun omniaBarBorder(): BorderStroke? =
-    if (omniaCleanLayout()) BorderStroke(0.5.dp, ElementTheme.colors.borderInteractiveSecondary) else null
-
 /** The light pill behind a selected item, like Beeper's. */
 @Composable
 internal fun omniaSelectedHighlight(): Color = ElementTheme.colors.iconPrimary.copy(alpha = 0.14f)
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BarItem(
-    icon: ImageVector,
-    contentDescription: String,
-    selected: Boolean,
-    width: Dp,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    showLabel: Boolean = false,
-) {
-    Row(
-        modifier = Modifier
-            .height(ITEM_HEIGHT)
-            .then(if (showLabel) Modifier else Modifier.width(width))
-            .clip(CircleShape)
-            .background(if (selected) omniaSelectedHighlight() else Color.Transparent)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onClickLabel = contentDescription)
-            .then(if (showLabel) Modifier.padding(horizontal = 12.dp) else Modifier),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = if (showLabel) null else contentDescription,
-            tint = if (selected) ElementTheme.colors.iconPrimary else ElementTheme.colors.iconSecondary,
-            modifier = Modifier.size(if (showLabel) 20.dp else 22.dp),
-        )
-        // The clean layout names the open list beside its icon.
-        if (showLabel) {
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = contentDescription,
-                style = ElementTheme.typography.fontBodySmMedium,
-                color = ElementTheme.colors.textPrimary,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
 /**
- * Omnia, clean layout: a flat, full-width navigation bar with every list named under its icon, like WhatsApp's and
+ * Omnia: a flat, full-width navigation bar with every list named under its icon, like WhatsApp's and
  * Telegram's tabs, and More (the Spaces sheet) last. Search and filters move to the top ([OmniaSearchPill]). A long
  * press on any item opens the sheet to choose the lists. From the UI hill climb (round 5): the floating pill of unnamed
  * icons between two round buttons was the inbox's busiest part.
@@ -462,7 +310,7 @@ private fun androidx.compose.foundation.layout.RowScope.NavigationItem(
 }
 
 /**
- * Omnia, clean layout: a search field under the title, like WhatsApp's and Telegram's, which opens search, with the
+ * Omnia: a search field under the title, like WhatsApp's and Telegram's, which opens search, with the
  * filter chips' toggle at its end (both were round buttons beside the bottom bar).
  */
 @Composable
@@ -519,26 +367,11 @@ internal fun OmniaNavigationBarPreview() = ElementPreview {
     androidx.compose.foundation.layout.Column {
         OmniaSearchPill(filtersShown = false, onSearchClick = {}, onFilterClick = {})
         OmniaNavigationBar(
-            barViews = persistentListOf(OmniaView.Inbox, OmniaView.Archive, OmniaView.Reminders, OmniaView.LowPriority),
+            barViews = persistentListOf(OmniaView.Inbox, OmniaView.Archive, OmniaView.Reminders, OmniaView.People),
             selectedView = OmniaView.Inbox,
             onViewClick = {},
             onSpacesClick = {},
             onEditClick = {},
         )
     }
-}
-
-@PreviewsDayNight
-@Composable
-internal fun OmniaBottomBarPreview() = ElementPreview {
-    OmniaBottomBar(
-        barViews = persistentListOf(OmniaView.Inbox, OmniaView.Archive, OmniaView.Reminders),
-        selectedView = OmniaView.Inbox,
-        filtersShown = false,
-        onFilterClick = {},
-        onViewClick = {},
-        onSpacesClick = {},
-        onEditClick = {},
-        onSearchClick = {},
-    )
 }
