@@ -9,8 +9,13 @@ so every round shows the same screens with the same data, never the owner's acco
 With --dark, only the dark screens: inbox-dark.png  chat-dark.png  menu-dark.png  settings-dark.png (the owner judges
 dark mode only since 2026-11-14), and the chat list's long-press menu, chatmenu-dark.png.
 
-With --dark --tablet, also the emulator's window as a tablet's (1280 x 800 dp): tablet-inbox.png and
-tablet-chat.png, the chat beside the list; then folded to a phone's size with the chat still open, tablet-folded.png.
+With --dark --tablet (or only these, with --tablet alone), also the emulator's window as a tablet's (1280 x 800 dp): tablet-inbox.png and
+tablet-chat.png, the chat beside the list, and tablet-photo.png, a photo over both; then folded to a phone's size with
+the chat still open, tablet-folded.png.
+
+With --messy, only awkward data (never judged; look at them yourself): long names, right-to-left text, big unread
+counts, a failed send, words without spaces, each screen at the normal and at 1.5 times the text size (messy-*.png,
+messy-large-*.png), and with --tablet also in two panes.
 
 The APK must be the test build (see README.md). Run it with sufficient memory for the emulator; the
 skill's SKILL.md has the command.
@@ -150,6 +155,63 @@ def seed(server):
     mia.send(room, None, event_type="m.reaction",
              content={"m.relates_to": {"rel_type": "m.annotation", "event_id": reply, "key": "❤️"}})
     mia.send(room, "You're the best. See you there!")
+    return room, mia
+
+
+MESSY = "Bartholomew Featherstonehaugh-Cholmondeley"
+MESSY_LAST = "See you on Saturday then"
+
+
+def seed_messy(server):
+    """Awkward data: what real chats have and the tidy ones above don't."""
+    now = scenarios.now_ms()
+    tester = server.tester
+    unread, _ = dm(server, "telegram", "arabic", "عبد الرحمن بن محمد الهاشمي",
+                   [("مرحبا، هل نلتقي غدا في المقهى بعد العمل؟", now - 10 * MINUTE)])
+    favourite(server, unread)
+    pinned, _ = dm(server, "signal", "longpin", "Wolfeschlegelsteinhausenbergerdorff", [("ok", now - 8 * MINUTE)])
+    favourite(server, pinned)
+    group_chat(server, "whatsapp", "🏡 Neighbourhood Watch, Bins, Parking and Lost Cats (Elm Street, odd numbers only) 🐈",
+               [("bulk", "Konstantinos Papadopoulos-Anagnostopoulos", f"Has anyone seen my cat? Day {i}", now - 6 * MINUTE)
+                for i in range(1, 131)])
+    dm(server, "gmessages", "number", "+61 2 5550 1234 (Maybe: Dr. Aleksandra Wiśniewska)",
+       [("https://example.com/a/very/long/link/without/any/spaces/that/does/not/fit?session=0123456789abcdef0123456789",
+         now - 5 * MINUTE)])
+    dm(server, "discord", "emoji", "🦄🌈✨💖🔥🎉👑🦋🌸⭐️", [("😂" * 30, now - 4 * MINUTE)], read=True)
+    group_chat(server, "linkedin", "x", [("one", "Q", ".", now - 3 * MINUTE)])
+
+    room, person = dm(server, "whatsapp", "messy", MESSY, [("Did the photos arrive?", None)])
+    tester.send(room, "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft" * 2)
+    long_text = person.send(room, "A long one, sorry. " + "The caterer needs the numbers by Friday and nobody has answered. " * 5)
+    tester.send(room, None, content={"msgtype": "m.text", "body": "k",
+                                     "m.relates_to": {"m.in_reply_to": {"event_id": long_text}}})
+    person.send(room, "هل يمكنك إرسال العنوان مرة أخرى من فضلك؟ 123 Elm Street")
+    liked = person.send(room, "Vote!")
+    for i, key in enumerate(["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉", "👀", "💯"]):
+        (tester if i % 2 else person).send(room, None, event_type="m.reaction", content={
+            "m.relates_to": {"rel_type": "m.annotation", "event_id": liked, "key": key}})
+    failed = tester.send(room, "This one doesn't get through")
+    server.bridge_user("whatsappbot").send(room, None, content={
+        "msgtype": "m.notice", "body": "⚠️ Your message was not bridged: the server said no",
+        "m.relates_to": {"m.in_reply_to": {"event_id": failed}}})
+    person.send(room, MESSY_LAST)
+    return room, person
+
+
+def send_photo(server, room, user):
+    """A photo in [room], for the media viewer's shot."""
+    data = portrait("mia")
+    if data is None:
+        return False
+    query = f"?user_id={q(user.id)}" if user.as_user else ""
+    req = urllib.request.Request(f"{BASE_URL}/_matrix/media/v3/upload{query}", data=data, method="POST")
+    req.add_header("Content-Type", "image/jpeg")
+    req.add_header("Authorization", f"Bearer {user.token}")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        mxc = json.loads(resp.read())["content_uri"]
+    user.send(room, None, content={"msgtype": "m.image", "body": "lisbon.jpg", "url": mxc,
+                                   "info": {"mimetype": "image/jpeg", "w": 128, "h": 128, "size": len(data)}})
+    return True
 
 
 def set_theme(dark):
@@ -176,7 +238,10 @@ def main():
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True, help="where the six PNGs go")
     parser.add_argument("--logs", type=Path, default=Path("build/omnia-ui-shots"), help="Maestro and emulator logs")
-    parser.add_argument("--tablet", action="store_true", help="with --dark: also the two-pane layout, on a tablet-sized window")
+    parser.add_argument("--tablet", action="store_true", help="the two-pane layout, on a tablet-sized window; alone, only that")
+    parser.add_argument("--large-text", action="store_true", help="with --messy: only the larger text size")
+    parser.add_argument("--no-keyboard", action="store_true", help="a device without a physical keyboard (photos open differently)")
+    parser.add_argument("--messy", action="store_true", help="only awkward data, at two text sizes")
     parser.add_argument("--dark", action="store_true", help="only the dark screens, settings-dark.png included")
     args = parser.parse_args()
 
@@ -185,7 +250,7 @@ def main():
     logs.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="omnia-ui-shots-") as tmp:
         server = Synapse(Path(tmp) / "synapse")
-        emulator = device.Emulator(logs)
+        emulator = device.Emulator(logs, keyboard=not args.no_keyboard)
         ok = False
         try:
             print("Starting Synapse and the emulator…", flush=True)
@@ -195,20 +260,29 @@ def main():
             ctx = scenarios.Context(server, emulator, logs)
             print("Signing in and seeding…", flush=True)
             ctx.sign_in()
-            seed(server)
+            if args.messy:
+                messy_room, messy_person = seed_messy(server)
+            else:
+                featured_room, featured_person = seed(server)
             demo_status_bar()
 
             def tablet_shots():
+                kind = "tablet-touch" if args.no_keyboard else "tablet"
                 device.shell("wm", "size", "2560x1600")
                 device.shell("wm", "density", "320")
                 ctx.flow("ui_inbox", name=FEATURED)
-                shot("tablet-inbox")
+                shot(f"{kind}-inbox")
                 ctx.flow("open_chat", name=FEATURED)
                 ctx.flow("wait_text", text="You're the best. See you there!")
-                shot("tablet-chat")
+                shot(f"{kind}-chat")
+                if send_photo(server, featured_room, featured_person):
+                    ctx.flow("ui_open_photo")
+                    shot(f"{kind}-photo")
+                    device.shell("input", "keyevent", "KEYCODE_BACK")
+                    shot(f"{kind}-photo-closed")
                 device.shell("wm", "size", "1080x2400")
                 device.shell("wm", "density", "420")
-                shot("tablet-folded")
+                shot(f"{kind}-folded")
 
             def shot(name):
                 time.sleep(2)
@@ -218,6 +292,42 @@ def main():
             # Opening the profile menu (a popup window) crashes the emulator's GPU emulation now and then (swiftshader,
             # "DisplaySurfaceGlContextHelper context was preempted"; most runs on 2026-11-13 after the message menu's
             # blur or a second opening). So it's opened at most once, before the message menu.
+            if args.messy:
+                set_theme(True)
+                for size, prefix in [("1.0", "messy"), ("1.5", "messy-large")][1 if args.large_text else 0:]:
+                    device.shell("settings", "put", "system", "font_scale", size)
+                    time.sleep(3)
+                    ctx.flow("ui_inbox", name=MESSY)
+                    shot(f"{prefix}-inbox")
+                    ctx.flow("ui_chat_menu", name=MESSY)
+                    shot(f"{prefix}-chatmenu")
+                    ctx.flow("open_chat", name=MESSY)
+                    ctx.flow("wait_text", text=MESSY_LAST)
+                    shot(f"{prefix}-chat")
+                    device.shell("input", "swipe", "540", "700", "540", "1500", "400")
+                    shot(f"{prefix}-chat-up")
+                    if args.tablet:
+                        device.shell("wm", "size", "2560x1600")
+                        device.shell("wm", "density", "320")
+                        shot(f"{prefix}-tablet")
+                        if size == "1.5" and send_photo(server, messy_room, messy_person):
+                            # The chat was left scrolled up: back at its end the photo shows.
+                            ctx.flow("open_chat", name=MESSY)
+                            ctx.flow("ui_open_photo")
+                            shot(f"{prefix}-tablet-photo")
+                            device.shell("input", "keyevent", "KEYCODE_BACK")
+                            shot(f"{prefix}-tablet-photo-closed")
+                        device.shell("wm", "size", "1080x2400")
+                        device.shell("wm", "density", "420")
+                    ctx.flow("ui_settings")
+                    shot(f"{prefix}-settings")
+                ok = True
+                return 0
+            if args.tablet and not args.dark:
+                set_theme(True)
+                tablet_shots()
+                ok = True
+                return 0
             if args.dark:
                 set_theme(True)
                 ctx.flow("ui_inbox", name=FEATURED)

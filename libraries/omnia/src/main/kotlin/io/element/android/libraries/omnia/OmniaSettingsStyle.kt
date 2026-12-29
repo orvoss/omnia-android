@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -138,7 +139,8 @@ fun OmniaSettingsRowLayout(
                     text = summary,
                     style = ElementTheme.typography.fontBodyMdRegular,
                     color = ElementTheme.colors.textPrimary.copy(alpha = 0.66f),
-                    maxLines = 1,
+                    // Large text leaves room for only a few words on a line.
+                    maxLines = if (LocalDensity.current.fontScale > 1.15f) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

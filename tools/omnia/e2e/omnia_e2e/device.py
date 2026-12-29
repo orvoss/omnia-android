@@ -26,8 +26,18 @@ MAESTRO_URL = "https://github.com/mobile-dev-inc/maestro/releases/download/cli-2
 
 
 def adb(*args, check=True, capture=True, timeout=120):
-    result = subprocess.run([ADB, "-s", SERIAL, *args], check=check, timeout=timeout,
-                            capture_output=capture, text=True, env=ADB_ENV)
+    # The emulator's adbd drops now and then for a few seconds ("device offline", twice on 2026-12-29): wait and go on.
+    # Only when adb couldn't reach it, so a command never runs twice.
+    for attempt in range(4):
+        result = subprocess.run([ADB, "-s", SERIAL, *args], check=False, timeout=timeout,
+                                capture_output=capture, text=True, env=ADB_ENV)
+        unreachable = capture and any(e in result.stderr for e in ("error: device offline", f"error: device '{SERIAL}' not found"))
+        if not unreachable or attempt == 3:
+            break
+        subprocess.run([ADB, "reconnect", "offline"], check=False, capture_output=True, env=ADB_ENV)
+        time.sleep(5)
+    if check:
+        result.check_returncode()
     return result.stdout if capture else None
 
 
@@ -37,8 +47,9 @@ def shell(*args, check=True):
 
 
 class Emulator:
-    def __init__(self, logdir: Path):
+    def __init__(self, logdir: Path, keyboard=True):
         self.logdir = logdir
+        self.keyboard = keyboard
         self.proc = None
 
     def ensure_avd(self):
@@ -53,6 +64,10 @@ class Emulator:
 
     def start(self):
         self.ensure_avd()
+        # With a physical keyboard the app opens photos as screens, without one over the chat.
+        config = Path.home() / ".android" / "avd" / f"{AVD}.avd" / "config.ini"
+        lines = [line for line in config.read_text().splitlines() if line.split("=")[0].strip() != "hw.keyboard"]
+        config.write_text("\n".join([*lines, f"hw.keyboard={'yes' if self.keyboard else 'no'}"]) + "\n")
         self.logdir.mkdir(parents=True, exist_ok=True)
         self.proc = subprocess.Popen(
             [str(SDK / "emulator" / "emulator"), "-avd", AVD, "-port", str(PORT), "-no-window", "-no-audio",

@@ -4,6 +4,10 @@ appId: ${APP_ID}
 ---
 - launchApp:
     clearState: true
+# The first cold start on a wiped emulator can take longer than tapOn waits.
+- extendedWaitUntil:
+    visible: "Sign in to omnia.test"
+    timeout: 60000
 - tapOn: "Sign in to omnia.test"
 - tapOn:
     id: "login-email_username"

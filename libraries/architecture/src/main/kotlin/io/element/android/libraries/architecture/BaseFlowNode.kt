@@ -10,7 +10,6 @@ package io.element.android.libraries.architecture
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
@@ -88,8 +87,10 @@ inline fun <reified NavTarget : Any> BaseFlowNode<NavTarget>.OverlayView(
 inline fun <reified NavTarget : Any> BaseFlowNode<NavTarget>.BackstackWithOverlayBox(
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier) {
-        BackstackView()
-        OverlayView()
-    }
+    // Omnia: a photo or video in the overlay can take the whole window beside the chat list.
+    OmniaOverlayBox(
+        backstack = { BackstackView(it) },
+        overlay = { OverlayView() },
+        modifier = modifier,
+    )
 }

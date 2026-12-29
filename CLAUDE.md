@@ -695,7 +695,14 @@ Marked with `// Omnia:` comments. Keep this list current.
   is a phone's: `OmniaPanesOnScreenResolver` keeps the elements under the top on screen, and the transition handler puts
   Home left and the rest right. The activity isn't recreated when the window changes, so `OmniaPanesChanged` has the back
   stack ask the resolver again. A chat opened from the list takes the open one's place (`clearBackstack`), and its row is
-  marked (`LocalOmniaOpenChat`, `libraries/omnia`).
+  marked (`LocalOmniaOpenChat`, `libraries/omnia`). A photo or video opens over both panes (`OmniaTakesFullWindow` in
+  `MediaViewerNode`; `OmniaFullWindow.kt` in `libraries/architecture`): the right pane becomes as wide as the window (`omniaRightPane`, read at layout, as Appyx keeps a
+  screen's modifier), and
+  `OmniaOverlayBox` (used by `BackstackWithOverlayBox` and `MessagesFlowNode`) keeps the chat under it in its place. With a physical keyboard or TalkBack the viewer is a screen of its own, not in
+  the overlay (`canUseOverlay`), and gives the window back when it starts to leave.
+- Default colours shared with the desktop app: `libraries/omnia/src/test/resources/omnia-tokens.json` is the same file as
+  omnia-windows' `ui/src/theme/omnia-tokens.json`; `OmniaTokensTest` and its `tokens.test.ts` check each app against it.
+  Change a colour in both apps and both copies.
 - Empty lists (Archive, Reminders, Send later, Requests, Low priority, Hidden, Codes, an open folder) say how chats get there
   (`omnia/OmniaEmptyLists.kt`, from `RoomsView` in `RoomListContentView`, given `omniaView` by `HomeView`).
 - New chat on a network (`features/startchat/impl/.../omnia/`, `libraries/omnia/OmniaNewChat.kt`): "New chat on a
@@ -801,7 +808,7 @@ Marked with `// Omnia:` comments. Keep this list current.
   server's status is known (`OmniaHealthButton`), and a line above the message menu's destructive actions
   (`OmniaMessageMenu`).
 - UI hill climb (`.claude/skills/ui-hill-climb`, from umitaltintas/ui-hill-climb, MIT): a blind jury of Claude subagents
-  scores screenshots against other chat apps; `tools/omnia/e2e/ui_shots.py` (`--dark`, and `--tablet` with it for two panes) takes them on
+  scores screenshots against other chat apps; `tools/omnia/e2e/ui_shots.py` (`--dark`, and `--tablet` with it for two panes; `--messy` for long names, right-to-left text, big counts and large text) takes them on
   the e2e emulator with seeded chats (people get randomuser.me portraits, cached in the e2e cache; letters when offline). Work and scores in `.ui-climb/` (git-ignored through `.git/info/exclude`).
 - Font: `omniaFontFamily` (compound `tokens/OmniaFont.kt`, the phone's Google Sans Text, else Roboto) replaces
   `FontFamily.Default` in `TypographyTokens` (generated) and `CompoundTypography`.

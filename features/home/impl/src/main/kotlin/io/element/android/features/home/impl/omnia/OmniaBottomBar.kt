@@ -19,11 +19,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -51,8 +55,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
@@ -212,38 +218,45 @@ fun OmniaNavigationBar(
     modifier: Modifier = Modifier,
     inboxUnreadCount: Int = 0,
 ) {
+    // Five names side by side: with larger text than this "Reminders" doesn't fit.
+    val density = LocalDensity.current
+    val barDensity = Density(density.density, density.fontScale.coerceAtMost(NAVIGATION_BAR_MAX_FONT_SCALE))
     Surface(color = ElementTheme.colors.bgCanvasDefault, modifier = modifier.fillMaxWidth()) {
         androidx.compose.foundation.layout.Column {
             androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = ElementTheme.colors.borderDisabled)
-            Row(
-                modifier = Modifier
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .height(64.dp)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                barViews.forEach { view ->
+            CompositionLocalProvider(LocalDensity provides barDensity) {
+                Row(
+                    modifier = Modifier
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .heightIn(min = 64.dp)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    barViews.forEach { view ->
+                        NavigationItem(
+                            icon = view.icon,
+                            label = stringResource(view.labelRes),
+                            selected = view == selectedView,
+                            badgeCount = if (view == OmniaView.Inbox) inboxUnreadCount else 0,
+                            onClick = { onViewClick(view) },
+                            onLongClick = onEditClick,
+                        )
+                    }
                     NavigationItem(
-                        icon = view.icon,
-                        label = stringResource(view.labelRes),
-                        selected = view == selectedView,
-                        badgeCount = if (view == OmniaView.Inbox) inboxUnreadCount else 0,
-                        onClick = { onViewClick(view) },
+                        icon = Icons.Outlined.GridView,
+                        label = stringResource(OmniaR.string.omnia_more),
+                        selected = false,
+                        badgeCount = 0,
+                        onClick = onSpacesClick,
                         onLongClick = onEditClick,
                     )
                 }
-                NavigationItem(
-                    icon = Icons.Outlined.GridView,
-                    label = stringResource(OmniaR.string.omnia_more),
-                    selected = false,
-                    badgeCount = 0,
-                    onClick = onSpacesClick,
-                    onLongClick = onEditClick,
-                )
             }
         }
     }
 }
+
+private const val NAVIGATION_BAR_MAX_FONT_SCALE = 1.3f
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -282,8 +295,10 @@ private fun androidx.compose.foundation.layout.RowScope.NavigationItem(
                 val badgeText = if (badgeCount > 99) "99+" else badgeCount.toString()
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(end = 4.dp)
+                        .align(Alignment.TopStart)
+                        // From the icon's top corner outwards, past the pill when it's wide: "99+" covered the icon.
+                        .offset(x = 32.dp, y = (-3).dp)
+                        .wrapContentWidth(align = Alignment.Start, unbounded = true)
                         .clip(CircleShape)
                         .background(ElementTheme.colors.bgAccentRest)
                         .padding(horizontal = 5.dp, vertical = 1.dp),

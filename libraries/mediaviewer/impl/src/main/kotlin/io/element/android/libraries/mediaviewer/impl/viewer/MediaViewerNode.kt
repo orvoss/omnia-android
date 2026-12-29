@@ -26,6 +26,7 @@ import io.element.android.compound.theme.ForcedDarkElementTheme
 import io.element.android.features.contentscanner.api.ContentScannerService
 import io.element.android.features.enterprise.api.EnterpriseService
 import io.element.android.features.viewfolder.api.TextFileViewer
+import io.element.android.libraries.architecture.OmniaTakesFullWindow
 import io.element.android.libraries.architecture.callback
 import io.element.android.libraries.architecture.inputs
 import io.element.android.libraries.audio.api.AudioFocus
@@ -162,6 +163,7 @@ class MediaViewerNode(
 
     @Composable
     override fun View(modifier: Modifier) {
+        OmniaTakesFullWindow() // Omnia: also over the chat list on a tablet.
         val colors by remember {
             enterpriseService.semanticColorsFlow(sessionId = sessionId)
         }.collectAsState(SemanticColorsLightDark.default)

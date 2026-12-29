@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
@@ -131,6 +132,8 @@ internal fun FloatingDateBadge(
         shape = RoundedCornerShape(16.dp),
         color = ElementTheme.colors.floatingDateBadgeBackground,
         shadowElevation = 4.dp,
+        // Omnia: dark mode's shadow doesn't show, and the badge is the grey of the bubbles it floats over.
+        border = BorderStroke(1.dp, ElementTheme.colors.borderInteractiveSecondary),
     ) {
         Text(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

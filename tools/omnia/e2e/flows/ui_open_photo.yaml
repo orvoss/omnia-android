@@ -1,0 +1,9 @@
+# UI hill climb: in an open chat, opens the newest photo and waits for the viewer.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible: ".*[Ii]mage.*"
+    timeout: 30000
+- waitForAnimationToEnd
+- tapOn: ".*[Ii]mage.*"
+- waitForAnimationToEnd

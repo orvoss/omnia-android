@@ -117,8 +117,8 @@ Nothing from groups B, C or D has been tested on a phone yet; only the unit test
 
 ## B. Chat list
 
-- **Two panes** (tablets, open foldables): photos and videos open in the chat's pane, not over the whole window, and the
-  chats under the open one (one opened from a link in another) keep running, as on screen. Only tried on an emulator.
+- **Two panes** (tablets, open foldables): the chats under the open one (one opened from a link in another) keep running,
+  as on screen; the preview before sending a photo stays in the right pane. Only tried on an emulator.
 - **Codes** (verification codes): a chat goes to the Codes list while its latest message looks like a one-time code
   (a word like "code", "OTP", "verify" or "PIN" and a 4-8 digit number); codes made of letters aren't found. Chats
   you've sent a message in (a double-puppeted one from a bridged app counts; one sent from the network's own app without

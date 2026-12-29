@@ -75,6 +75,7 @@ import io.element.android.features.userprofile.api.UserProfileEntryPoint
 import io.element.android.features.verifysession.api.IncomingVerificationEntryPoint
 import io.element.android.libraries.architecture.BackstackView
 import io.element.android.libraries.architecture.BaseFlowNode
+import io.element.android.libraries.architecture.OmniaFullWindow
 import io.element.android.libraries.architecture.callback
 import io.element.android.libraries.architecture.createNode
 import io.element.android.libraries.architecture.waitForChildAttached
@@ -726,8 +727,9 @@ class LoggedInFlowNode(
                             }
                             if (hasTwoPanes) {
                                 val listWidth = omniaListPaneWidth(configuration.screenWidthDp)
-                                OmniaTwoPaneBox(backstack = backstack, listWidth = listWidth) {
-                                    BackstackView(transitionHandler = rememberOmniaTwoPaneTransitionHandler(backstack, listWidth))
+                                val panes = remember(listWidth) { OmniaFullWindow(listWidth) }
+                                OmniaTwoPaneBox(backstack = backstack, panes = panes) {
+                                    BackstackView(transitionHandler = rememberOmniaTwoPaneTransitionHandler(backstack, panes))
                                 }
                             } else {
                                 BackstackView(transitionHandler = rememberLoggedInFlowTransitionHandler(backstack))

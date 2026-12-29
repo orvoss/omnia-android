@@ -37,6 +37,9 @@ import com.bumble.appyx.navmodel.backstack.BackStackElements
 import com.bumble.appyx.navmodel.backstack.operation.BackStackOperation
 import com.bumble.appyx.navmodel.backstack.transitionhandler.rememberBackstackFader
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.libraries.architecture.LocalOmniaPanes
+import io.element.android.libraries.architecture.OmniaFullWindow
+import io.element.android.libraries.architecture.omniaRightPane
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.matrix.api.core.RoomIdOrAlias
 import io.element.android.libraries.omnia.LocalOmniaOpenChat
@@ -83,7 +86,7 @@ internal data class OmniaPanesChanged<T : Any>(private val id: String = UUID.ran
 /** Puts Home in the left pane and everything else in the right one, fading in; without Home (first sign-in) it's all full width. */
 private class OmniaTwoPaneTransitionHandler(
     private val backstack: BackStack<LoggedInFlowNode.NavTarget>,
-    private val listWidth: Dp,
+    private val panes: OmniaFullWindow,
     private val fader: ModifierTransitionHandler<LoggedInFlowNode.NavTarget, BackStack.State>,
 ) : ModifierTransitionHandler<LoggedInFlowNode.NavTarget, BackStack.State>() {
     override fun createModifier(
@@ -91,28 +94,33 @@ private class OmniaTwoPaneTransitionHandler(
         transition: Transition<BackStack.State>,
         descriptor: TransitionDescriptor<LoggedInFlowNode.NavTarget, BackStack.State>,
     ): Modifier = when {
-        descriptor.element == LoggedInFlowNode.NavTarget.Home -> modifier.fillMaxHeight().width(listWidth).clipToBounds()
+        descriptor.element == LoggedInFlowNode.NavTarget.Home -> modifier.fillMaxHeight().width(panes.listWidth).clipToBounds()
         backstack.elements.value.none { it.key.navTarget == LoggedInFlowNode.NavTarget.Home } -> fader.createModifier(modifier, transition, descriptor)
-        else -> fader.createModifier(modifier.padding(start = listWidth).clipToBounds(), transition, descriptor)
+        else -> fader.createModifier(
+            modifier.omniaRightPane(panes, isOnTop = { transition.targetState == BackStack.State.ACTIVE }).clipToBounds(),
+            transition,
+            descriptor,
+        )
     }
 }
 
 @Composable
 internal fun rememberOmniaTwoPaneTransitionHandler(
     backstack: BackStack<LoggedInFlowNode.NavTarget>,
-    listWidth: Dp,
+    panes: OmniaFullWindow,
 ): ModifierTransitionHandler<LoggedInFlowNode.NavTarget, BackStack.State> {
     val fader = rememberBackstackFader<LoggedInFlowNode.NavTarget>(transitionSpec = { spring(stiffness = Spring.StiffnessMedium) })
-    return remember(backstack, listWidth, fader) { OmniaTwoPaneTransitionHandler(backstack, listWidth, fader) }
+    return remember(backstack, panes, fader) { OmniaTwoPaneTransitionHandler(backstack, panes, fader) }
 }
 
 /** What's behind and between the panes: "Pick a chat" while nothing is open, and a line at the list's edge. */
 @Composable
 internal fun OmniaTwoPaneBox(
     backstack: BackStack<LoggedInFlowNode.NavTarget>,
-    listWidth: Dp,
+    panes: OmniaFullWindow,
     content: @Composable () -> Unit,
 ) {
+    val listWidth = panes.listWidth
     val elements by backstack.elements.collectAsState()
     val hasHome = elements.any { it.key.navTarget == LoggedInFlowNode.NavTarget.Home }
     val openChat = (elements.lastOrNull { it.targetState == BackStack.State.ACTIVE }?.key?.navTarget as? LoggedInFlowNode.NavTarget.Room)
@@ -128,8 +136,8 @@ internal fun OmniaTwoPaneBox(
                 )
             }
         }
-        CompositionLocalProvider(LocalOmniaOpenChat provides openChat, content = content)
-        if (hasHome) {
+        CompositionLocalProvider(LocalOmniaOpenChat provides openChat, LocalOmniaPanes provides panes, content = content)
+        if (hasHome && !panes.isTaken) {
             VerticalDivider(
                 modifier = Modifier.padding(start = listWidth).fillMaxHeight(),
                 thickness = 0.5.dp,

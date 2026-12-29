@@ -9,7 +9,6 @@
 package io.element.android.features.messages.impl
 
 import android.os.Parcelable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -80,6 +79,7 @@ import io.element.android.features.poll.api.create.CreatePollMode
 import io.element.android.libraries.androidutils.system.DeviceHasVulkanSupport
 import io.element.android.libraries.architecture.BackstackView
 import io.element.android.libraries.architecture.BaseFlowNode
+import io.element.android.libraries.architecture.OmniaOverlayBox
 import io.element.android.libraries.architecture.OverlayView
 import io.element.android.libraries.architecture.callback
 import io.element.android.libraries.architecture.createNode
@@ -1014,9 +1014,12 @@ class MessagesFlowNode(
             LocalMentionDisplayNames provides mentionDisplayNames,
             LocalRoomMemberProfilesCache provides roomMemberProfilesCache,
         ) {
-            Box(modifier = modifier) {
-                BackstackView()
-                OverlayView()
+            // Omnia: a photo or video in the overlay can take the whole window beside the chat list.
+            OmniaOverlayBox(
+                backstack = { BackstackView(it) },
+                overlay = { OverlayView() },
+                modifier = modifier,
+            ) {
                 AsyncIndicatorHost(modifier = Modifier.statusBarsPadding(), state = asyncIndicatorState)
             }
         }
