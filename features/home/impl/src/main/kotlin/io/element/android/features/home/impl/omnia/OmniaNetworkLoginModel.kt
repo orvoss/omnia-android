@@ -129,6 +129,12 @@ class OmniaNetworkLoginModel(
             is OmniaNetworkLoginEvent.SubmitCookies -> {
                 val current = _content.value as? OmniaLoginContent.Cookies ?: return
                 if (current.submitting) return
+                if (network == OmniaNetwork.Discord) {
+                    // Its older bridge has no steps to submit to: it takes the token itself.
+                    val token = event.values[OmniaBridgeLoginParsing.DISCORD_TOKEN_FIELD]
+                    if (token.isNullOrBlank()) _content.value = OmniaLoginContent.Error(null) else onEvent(OmniaNetworkLoginEvent.DiscordToken(token))
+                    return
+                }
                 val step = current.step
                 _content.value = current.copy(submitting = true, error = null)
                 scope.launchStep(
@@ -157,7 +163,20 @@ class OmniaNetworkLoginModel(
                 cancelOpenLogin()
                 restart()
             }
-            OmniaNetworkLoginEvent.DiscordWeb -> _content.value = OmniaLoginContent.DiscordWeb()
+            OmniaNetworkLoginEvent.DiscordWeb -> {
+                _content.value = OmniaLoginContent.Loading
+                job = scope.launch {
+                    // Discord ends a login made on the phone once the bridge uses it from the server (2026-12-30), so
+                    // it's made on the server; the phone's WebView is only for servers whose login browser can't.
+                    val viaServer = logins.loginBrowserAvailable(bridge)
+                    if (closed) return@launch
+                    _content.value = if (viaServer) {
+                        OmniaLoginContent.Cookies(OmniaBridgeLoginParsing.discordBrowserStep, viaServer = true)
+                    } else {
+                        OmniaLoginContent.DiscordWeb()
+                    }
+                }
+            }
             OmniaNetworkLoginEvent.DiscordPaste -> _content.value = OmniaLoginContent.DiscordToken()
             is OmniaNetworkLoginEvent.DiscordToken -> {
                 val token = event.token.trim().removeSurrounding("\"")
@@ -165,6 +184,7 @@ class OmniaNetworkLoginModel(
                 val before = _content.value
                 _content.value = when (before) {
                     is OmniaLoginContent.DiscordWeb -> before.copy(submitting = true)
+                    is OmniaLoginContent.Cookies -> before.copy(submitting = true)
                     else -> OmniaLoginContent.DiscordToken(submitting = true)
                 }
                 scope.launch {
@@ -172,7 +192,7 @@ class OmniaNetworkLoginModel(
                         .onSuccess { complete(OmniaLoginContent.Complete("")) }
                         .onFailure {
                             Timber.w("Discord login was refused")
-                            _content.value = if (before is OmniaLoginContent.DiscordWeb) {
+                            _content.value = if (before is OmniaLoginContent.DiscordWeb || before is OmniaLoginContent.Cookies) {
                                 OmniaLoginContent.Error(it.message)
                             } else {
                                 OmniaLoginContent.DiscordToken(error = it.message)
@@ -287,7 +307,7 @@ class OmniaNetworkLoginModel(
             is OmniaLoginStep.Cookies -> if (bridge in OmniaBridgeLoginParsing.loginBrowserBridges) {
                 _content.value = OmniaLoginContent.Loading
                 job = scope.launch {
-                    val viaServer = logins.loginBrowserAvailable()
+                    val viaServer = logins.loginBrowserAvailable(bridge)
                     if (!closed) _content.value = OmniaLoginContent.Cookies(step, viaServer = viaServer)
                 }
             } else {

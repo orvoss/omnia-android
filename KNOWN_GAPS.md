@@ -271,7 +271,8 @@ Nothing from groups B, C or D has been tested on a phone yet; only the unit test
   another account, and notification settings) without redirecting to bridge bots. "Log in" opens omnia's own login
   window (needs `omnia provision-setup` on the server): forms (password, phone, 2FA codes, choices; work with
   password-manager autofill), QR codes, pairing codes and emoji, website sign-ins in a WebView or the server's login
-  browser, and Discord's token (from discord.com in the app, or pasted). Not yet: steps that need a request's body or a
+  browser, and Discord's token (from discord.com in the server's login browser, or pasted; without that browser, from
+  discord.com on the phone, which Discord may end at once). Not yet: steps that need a request's body or a
   bridge's "special" source, `client_http` and `webauthn` steps (only unsupported steps offer the bot chat as a last
   resort), and passkeys. A QR code must be scanned from another device (Signal only offers one). Not tested on a phone
   yet.

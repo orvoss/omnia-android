@@ -170,6 +170,8 @@ class OmniaBridgeLoginTest {
 
         val session = OmniaBridgeLoginParsing.parseLoginBrowserSession("""{"session": "abc", "view": "view/abc/"}""", "https://h:8448/_omnia/login-browser")
         assertThat(session).isEqualTo(OmniaLoginBrowserSession("abc", "https://h:8448/_omnia/login-browser/view/abc/"))
+        assertThat(OmniaBridgeLoginParsing.parseLoginBrowserBridges("""{"ok": true, "bridges": ["discord", "meta"]}""")).containsExactly("discord", "meta")
+        assertThat(OmniaBridgeLoginParsing.parseLoginBrowserBridges("""{"ok": true}""")).isEmpty()
         assertThat(OmniaBridgeLoginParsing.parseLoginBrowserValues("""{"waiting": true}""")).isNull()
         assertThat(OmniaBridgeLoginParsing.parseLoginBrowserValues("""{"values": {"xs": "1", "c_user": "2"}}""")).containsExactly("xs", "1", "c_user", "2")
     }

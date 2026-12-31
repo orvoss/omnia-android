@@ -234,9 +234,10 @@ interface OmniaBridgeLogins {
     /**
      * Whether the server runs omnia's login browser (the `login-browser` service): a browser on the server that a
      * cookies step's website is signed in on instead of a WebView on the phone, so the session the bridge gets was made
-     * on the same machine, IP and user agent as the bridge (Facebook locked the account otherwise).
+     * on the same machine, IP and user agent as the bridge (Facebook locked the account otherwise). Only true when it
+     * can sign in to [bridge]'s website (an older server's can't do Discord's).
      */
-    suspend fun loginBrowserAvailable(): Boolean = false
+    suspend fun loginBrowserAvailable(bridge: String): Boolean = false
 
     /** Opens [step]'s website in the login browser at [width] x [height] screen pixels (the view that shows it). */
     suspend fun openLoginBrowser(bridge: String, step: OmniaLoginStep.Cookies, width: Int, height: Int, density: Float): Result<OmniaLoginBrowserSession> =
@@ -317,6 +318,33 @@ object OmniaBridgeLoginParsing {
      * the sign-in on the IP the bridge then uses (owner, 2026-11-10: Instagram and LinkedIn too, not only Messenger).
      */
     val loginBrowserBridges: Set<String> = setOf("meta", "instagram", "linkedin")
+
+    /**
+     * Discord's website for the login browser: its older bridge has no login steps, so the server knows the page and
+     * reads [DISCORD_TOKEN_FIELD] from it by itself (2026-12-31: Discord ends a login made on the phone as soon as the
+     * bridge uses it).
+     */
+    val discordBrowserStep = OmniaLoginStep.Cookies(
+        loginId = null,
+        stepId = "discord",
+        instructions = "",
+        url = "",
+        userAgent = null,
+        initialCookies = emptyList(),
+        fields = emptyList(),
+        extractJs = null,
+        waitForUrlPattern = null,
+        hidden = false,
+    )
+
+    /** The login browser's value with the account's token, after [discordBrowserStep]. */
+    const val DISCORD_TOKEN_FIELD = "token"
+
+    /** The bridges the login browser signs in to, from its health check (`{"ok": true, "bridges": [...]}`). */
+    fun parseLoginBrowserBridges(json: String): Set<String> =
+        (Json.parseToJsonElement(json).jsonObject["bridges"] as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            .toSet()
 
     /** The body of the login browser's `open`: the step's website and what to read from it, and the view's size. */
     fun loginBrowserOpenBody(bridge: String, step: OmniaLoginStep.Cookies, width: Int, height: Int, density: Float): String = buildJsonObject {
@@ -592,6 +620,8 @@ class OmniaServerBridgeLogins(
         "POST",
         "discord/v1/login/token",
         buildJsonObject { put("token", token) }.toString(),
+        // The server watches the new login for a while before it says it worked.
+        readTimeoutMs = 60_000,
     ).map { }
 
     override fun clearCache() {
@@ -638,14 +668,17 @@ class OmniaServerBridgeLogins(
             .mapCatching { OmniaBridgeLoginParsing.parseContacts(it, "contacts") }
 
     @Volatile
-    private var loginBrowserCache: Boolean? = null
+    private var loginBrowserCache: Set<String>? = null
 
-    override suspend fun loginBrowserAvailable(): Boolean {
-        loginBrowserCache?.let { return it }
-        val available = request("GET", "", null, readTimeoutMs = 8_000, service = LOGIN_BROWSER).isSuccess
-        // Only a positive answer is kept, like available().
-        if (available) loginBrowserCache = true
-        return available
+    override suspend fun loginBrowserAvailable(bridge: String): Boolean {
+        loginBrowserCache?.let { if (bridge in it) return true }
+        val bridges = request("GET", "", null, readTimeoutMs = 8_000, service = LOGIN_BROWSER)
+            .mapCatching { OmniaBridgeLoginParsing.parseLoginBrowserBridges(it) }
+            .getOrNull()
+            .orEmpty()
+        // Only a positive answer is kept, like available(): the server may be updated later.
+        if (bridges.isNotEmpty()) loginBrowserCache = bridges
+        return bridge in bridges
     }
 
     override suspend fun openLoginBrowser(bridge: String, step: OmniaLoginStep.Cookies, width: Int, height: Int, density: Float) = request(
