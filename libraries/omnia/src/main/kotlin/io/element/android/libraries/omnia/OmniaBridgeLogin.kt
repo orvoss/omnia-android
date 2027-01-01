@@ -235,9 +235,10 @@ interface OmniaBridgeLogins {
      * Whether the server runs omnia's login browser (the `login-browser` service): a browser on the server that a
      * cookies step's website is signed in on instead of a WebView on the phone, so the session the bridge gets was made
      * on the same machine, IP and user agent as the bridge (Facebook locked the account otherwise). Only true when it
-     * can sign in to [bridge]'s website (an older server's can't do Discord's).
+     * can sign in to [bridge]'s website (an older server's can't do Discord's); a failure when the server couldn't be
+     * asked, which doesn't mean it has none.
      */
-    suspend fun loginBrowserAvailable(bridge: String): Boolean = false
+    suspend fun loginBrowserAvailable(bridge: String): Result<Boolean> = Result.success(false)
 
     /** Opens [step]'s website in the login browser at [width] x [height] screen pixels (the view that shows it). */
     suspend fun openLoginBrowser(bridge: String, step: OmniaLoginStep.Cookies, width: Int, height: Int, density: Float): Result<OmniaLoginBrowserSession> =
@@ -670,15 +671,19 @@ class OmniaServerBridgeLogins(
     @Volatile
     private var loginBrowserCache: Set<String>? = null
 
-    override suspend fun loginBrowserAvailable(bridge: String): Boolean {
-        loginBrowserCache?.let { if (bridge in it) return true }
+    override suspend fun loginBrowserAvailable(bridge: String): Result<Boolean> {
+        loginBrowserCache?.let { if (bridge in it) return Result.success(true) }
         val bridges = request("GET", "", null, readTimeoutMs = 8_000, service = LOGIN_BROWSER)
             .mapCatching { OmniaBridgeLoginParsing.parseLoginBrowserBridges(it) }
-            .getOrNull()
-            .orEmpty()
+            .getOrElse {
+                // Not found: the server doesn't run it.
+                if ((it as? OmniaBridgeException)?.status == 404) return Result.success(false)
+                Timber.w("Could not ask for the login browser: ${it.javaClass.simpleName}")
+                return Result.failure(it)
+            }
         // Only a positive answer is kept, like available(): the server may be updated later.
         if (bridges.isNotEmpty()) loginBrowserCache = bridges
-        return bridge in bridges
+        return Result.success(bridge in bridges)
     }
 
     override suspend fun openLoginBrowser(bridge: String, step: OmniaLoginStep.Cookies, width: Int, height: Int, density: Float) = request(

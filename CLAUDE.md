@@ -487,7 +487,8 @@ Marked with `// Omnia:` comments. Keep this list current.
   source's `request_url_regex`). Closing the window closes the server's session.
   Discord's "Log in on Discord" uses it too when the service lists `discord` (2026-12-31: Discord ends a login made on the
   phone once the bridge uses it): `discordBrowserStep` is empty as the server knows the page, and its `token` value goes
-  to `discordToken`. The phone's WebView (`OmniaDiscordWebView`) is only for servers without it.
+  to `discordToken`. The phone's WebView (`OmniaDiscordWebView`) is only for servers without it;
+  a server that couldn't be asked shows an error, as Discord would end the phone's login anyway.
   "Manage" on a connected network the server lists is a menu (bot chat, Log out: `OmniaBridgeLogins.logOut`, every
   login from `v3/whoami` through `v3/logout`; `OmniaAccountsEvent.LogOut`/`ConfirmLogOut`). A network whose bridge state
   has one of `OmniaServiceStatus.PHONE_NEEDED_ERRORS` (`wa-phone-offline`...) is `OmniaLinkState.PhoneNeeded` (amber,

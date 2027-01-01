@@ -29,6 +29,8 @@ private class FakeLogins(
     var next: MutableList<Result<OmniaLoginStep>> = mutableListOf(),
     val hangWait: Boolean = false,
     val loginBrowser: Boolean = false,
+    /** Why the server couldn't be asked for its login browser. */
+    val loginBrowserFailure: Throwable? = null,
     /** What the login browser's waits answer, in turn: null while not signed in. */
     val browserValues: MutableList<Map<String, String>?> = mutableListOf(),
     val discordAnswer: Result<Unit> = Result.success(Unit),
@@ -57,7 +59,9 @@ private class FakeLogins(
     override suspend fun cancelStep(bridge: String, loginId: String, stepId: String) = take("cancelStep")
     override suspend fun cancelLogin(bridge: String, loginId: String) = Result.success(Unit).also { calls += "cancelLogin $loginId" }
     override suspend fun discordToken(token: String) = discordAnswer.also { calls += "discord $token" }
-    override suspend fun loginBrowserAvailable(bridge: String) = loginBrowser
+    override suspend fun loginBrowserAvailable(bridge: String) =
+        loginBrowserFailure?.let { Result.failure(it) } ?: Result.success(loginBrowser)
+
     override suspend fun openLoginBrowser(bridge: String, step: OmniaLoginStep.Cookies, width: Int, height: Int, density: Float) =
         Result.success(OmniaLoginBrowserSession("s1", "https://h/view/s1/")).also { calls += "open $bridge ${width}x$height" }
 
@@ -248,5 +252,13 @@ class OmniaNetworkLoginModelTest {
         model.onEvent(OmniaNetworkLoginEvent.DiscordWeb)
         runCurrent()
         assertThat(model.content.value).isEqualTo(OmniaLoginContent.DiscordWeb())
+    }
+
+    @Test
+    fun `discord doesn't sign in on the phone when the server couldn't be asked`() = runTest {
+        val model = model(OmniaNetwork.Discord, FakeLogins(loginBrowserFailure = OmniaBridgeException("unreachable")))
+        model.onEvent(OmniaNetworkLoginEvent.DiscordWeb)
+        runCurrent()
+        assertThat(model.content.value).isEqualTo(OmniaLoginContent.Error("unreachable"))
     }
 }

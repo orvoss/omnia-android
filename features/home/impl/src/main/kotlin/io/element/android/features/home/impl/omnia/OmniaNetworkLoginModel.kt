@@ -168,13 +168,19 @@ class OmniaNetworkLoginModel(
                 job = scope.launch {
                     // Discord ends a login made on the phone once the bridge uses it from the server (2026-12-30), so
                     // it's made on the server; the phone's WebView is only for servers whose login browser can't.
+                    // A server that couldn't be asked is an error: a login made on the phone would only be ended.
                     val viaServer = logins.loginBrowserAvailable(bridge)
                     if (closed) return@launch
-                    _content.value = if (viaServer) {
-                        OmniaLoginContent.Cookies(OmniaBridgeLoginParsing.discordBrowserStep, viaServer = true)
-                    } else {
-                        OmniaLoginContent.DiscordWeb()
-                    }
+                    _content.value = viaServer.fold(
+                        onSuccess = { available ->
+                            if (available) {
+                                OmniaLoginContent.Cookies(OmniaBridgeLoginParsing.discordBrowserStep, viaServer = true)
+                            } else {
+                                OmniaLoginContent.DiscordWeb()
+                            }
+                        },
+                        onFailure = { OmniaLoginContent.Error(it.message) },
+                    )
                 }
             }
             OmniaNetworkLoginEvent.DiscordPaste -> _content.value = OmniaLoginContent.DiscordToken()
@@ -307,7 +313,7 @@ class OmniaNetworkLoginModel(
             is OmniaLoginStep.Cookies -> if (bridge in OmniaBridgeLoginParsing.loginBrowserBridges) {
                 _content.value = OmniaLoginContent.Loading
                 job = scope.launch {
-                    val viaServer = logins.loginBrowserAvailable(bridge)
+                    val viaServer = logins.loginBrowserAvailable(bridge).getOrDefault(false)
                     if (!closed) _content.value = OmniaLoginContent.Cookies(step, viaServer = viaServer)
                 }
             } else {
